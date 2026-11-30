@@ -25,7 +25,7 @@ body{width:100vw;height:100vh;overflow:hidden;background:#1a252f;display:flex;fl
 .lyrics-container{flex:1;overflow-y:auto;overflow-x:hidden;text-align:center;padding:0 20px;mask-image:linear-gradient(transparent,black 10%,black 90%,transparent);-webkit-mask-image:linear-gradient(transparent,black 10%,black 90%,transparent)}
 .lyrics-line{margin:10px 0;opacity:0.35;font-size:18px;transition:all 0.4s ease;white-space:nowrap;display:block;width:fit-content;margin-left:auto;margin-right:auto;max-width:100%;color:rgba(255,255,255,0.5);text-shadow:0 1px 2px rgba(0,0,0,0.3)}
 .lyrics-line.active{opacity:1;font-size:24px;font-weight:bold;color:#5bc0de;text-shadow:0 1px 3px rgba(0,0,0,0.3)}
-.lyrics-source-tip{position:fixed;top:12px;left:14px;z-index:200;background:rgba(0,0,0,0.65);color:#fff;padding:4px 10px;border-radius:4px;font-size:13px;pointer-events:none;transition:opacity 0.3s ease;opacity:1}
+.lyrics-source-tip{position:fixed;top:96px;left:14px;z-index:200;background:rgba(0,0,0,0.65);color:#fff;padding:4px 10px;border-radius:4px;font-size:13px;pointer-events:none;transition:opacity 0.3s ease;opacity:1}
 .visual-container{flex:1;display:flex;flex-direction:column;min-height:0;position:relative}
 .visual-canvas-wrap{flex:1;min-height:0;position:relative;background:#0f1923;border-radius:6px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.3);outline:1px solid #2c3e50;outline-offset:-1px}
 .visual-canvas-wrap canvas{width:100%;height:100%;display:block}
@@ -46,7 +46,7 @@ body{width:100vw;height:100vh;overflow:hidden;background:#1a252f;display:flex;fl
 /* 电脑端峰值电平表：完全照搬手机端（L/R 双通道、-30/-20/-10/0 dB 刻度、橙色峰值保持、50ms 回落）。
    独立绝对定位贴窗口左缘，与右上角工具栏同高度，互不干扰。
    长度可拖动（右侧黑色 | 手柄），仅可加长；灯珠 flex:1 按比例变宽、间距(gap)固定不变。 */
-.pc-meter-wrap{position:absolute;top:8px;left:10px;z-index:11;display:flex;flex-direction:row;align-items:center;gap:4px;background:rgba(14,26,36,0.55);padding:4px 6px;border-radius:5px}
+.pc-meter-wrap{position:absolute;top:44px;left:10px;z-index:11;display:flex;flex-direction:row;align-items:center;gap:4px;background:rgba(14,26,36,0.55);padding:4px 6px;border-radius:5px}
 .pc-meter-col{display:flex;flex-direction:column;gap:3px;width:200px;box-sizing:content-box}
 .meter-row{display:flex;align-items:center;gap:5px}
 .meter-row.meter-scale-row{margin-bottom:0}
@@ -71,7 +71,8 @@ body{width:100vw;height:100vh;overflow:hidden;background:#1a252f;display:flex;fl
 .volume-control input[type="range"]{width:80px;accent-color:#428bca;height:8px;background:transparent;border-radius:4px}
 .volume-control input[type="range"]::-webkit-slider-runnable-track{height:8px;background:#2c3e50;border-radius:4px;box-shadow:inset 0 1px 3px rgba(0,0,0,0.3)}
 .volume-control input[type="range"]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#428bca;border:2px solid #3276b1;box-shadow:0 2px 4px rgba(0,0,0,0.25);margin-top:-5px;cursor:pointer}
-.tips{position:fixed;top:20px;left:50%;transform:translateX(-50%);background:#1e2d3a;color:#fff;padding:12px 36px;border-radius:6px;display:none;font-size:18px;border:1px solid #2c3e50;box-shadow:0 4px 12px rgba(0,0,0,0.35);text-shadow:0 1px 2px rgba(0,0,0,0.3)}
+/* 提示条：放在底部控制条上方，避开右上角工具栏；置顶且不吃鼠标事件，避免被按钮盖住或挡住按钮点击 */
+.tips{position:fixed;top:auto;bottom:78px;left:50%;transform:translateX(-50%);background:#1e2d3a;color:#fff;padding:12px 24px;border-radius:6px;display:none;font-size:17px;line-height:1.5;max-width:90vw;text-align:center;border:1px solid #2c3e50;box-shadow:0 4px 12px rgba(0,0,0,0.35);text-shadow:0 1px 2px rgba(0,0,0,0.3);z-index:2147483000;pointer-events:none}
 .play-info{position:fixed;top:20px;right:20px;background:#1e2d3a;color:#fff;padding:12px 24px;border-radius:6px;font-size:16px;z-index:100;border:1px solid #2c3e50;box-shadow:0 4px 12px rgba(0,0,0,0.35)}
 .play-info .current{color:#5cb85c;margin-bottom:6px;text-shadow:0 1px 2px rgba(0,0,0,0.3)}
 .play-info .next{color:#f0ad4e;text-shadow:0 1px 2px rgba(0,0,0,0.3)}
@@ -126,7 +127,7 @@ body{width:100vw;height:100vh;overflow:hidden;background:#1a252f;display:flex;fl
 </style>
 </head>
 <body>
-<div id="fpsDisplay" style="position:fixed;top:8px;left:8px;z-index:2147483000;background:rgba(0,0,0,0.55);color:#4caf50;font:12px Consolas,monospace;padding:2px 8px;border-radius:4px;pointer-events:none;user-select:none">FPS: --</div>
+<div id="fpsDisplay" style="position:fixed;top:8px;left:120px;z-index:2147483000;background:rgba(0,0,0,0.55);color:#4caf50;font:12px Consolas,monospace;padding:2px 8px;border-radius:4px;pointer-events:none;user-select:none">FPS: --</div>
 <div class="song-title" id="songTitle">等待播放...</div>
 <div class="content-area" id="contentArea">
   <div id="idleTip">
@@ -158,6 +159,7 @@ body{width:100vw;height:100vh;overflow:hidden;background:#1a252f;display:flex;fl
     <button id="btnSpectrumBar" onclick="userSetView('spectrumbar')">频谱条</button>
     <button id="btnSpectrumCurve" onclick="userSetView('spectrumcurve')">频谱曲线</button>
     <button id="btnVB" onclick="toggleVB()" title="自适应音量提升（算法⑦门控归一化+前瞻限幅，目标 RMS=-5dBFS）">自适应音量</button>
+    <button id="btnAIAcc" onclick="aiAccToggle()" title="AI 实时分离人声，只留伴奏（保留背景和声，首次需加载模型约 5~10 秒）">AI伴奏提取</button>
     <select id="selWaveformTime" onchange="setWaveformTime(this.value)" title="波形时长" style="display:none">
       <option value="15">15ms</option>
       <option value="50">50ms</option>
@@ -224,6 +226,7 @@ body{width:100vw;height:100vh;overflow:hidden;background:#1a252f;display:flex;fl
   </div>
 </div>
 <div class="tips" id="tipBox"></div>
+<button id="ktvPinBtn" onclick="ktvTogglePin()" title="把歌词画面放进系统级置顶小窗（画中画，需 Chrome/Edge/Firefox 桌面版）" style="position:fixed;top:8px;left:8px;z-index:2147483100;background:rgba(0,0,0,0.55);color:#fff;border:1px solid rgba(255,255,255,0.2);border-radius:14px;padding:5px 12px;font-size:13px;cursor:pointer;user-select:none;white-space:nowrap">📌 置顶</button>
 <div class="pc-err-modal" id="pcErrModal" style="display:none">
   <div class="pc-err-dialog">
     <div class="err-icon">&#9888;</div>
@@ -237,7 +240,7 @@ body{width:100vw;height:100vh;overflow:hidden;background:#1a252f;display:flex;fl
   <div class="next" id="nextSong"></div>
 </div>
 <div class="fullscreen-overlay" id="fullscreenOverlay">
-  <div id="fpsDisplayFs" style="position:fixed;top:8px;left:8px;z-index:2147483000;background:rgba(0,0,0,0.55);color:#4caf50;font:12px Consolas,monospace;padding:2px 8px;border-radius:4px;pointer-events:none;user-select:none">FPS: --</div>
+  <div id="fpsDisplayFs" style="position:fixed;top:8px;left:120px;z-index:2147483000;background:rgba(0,0,0,0.55);color:#4caf50;font:12px Consolas,monospace;padding:2px 8px;border-radius:4px;pointer-events:none;user-select:none">FPS: --</div>
   <div class="content-area" id="fsContentArea">
     <div class="lyrics-container theme-smart-blue trans-zoom" id="fsLyricsContainer" style="display:none">
       <div id="fsLyrics"></div>
@@ -252,6 +255,7 @@ body{width:100vw;height:100vh;overflow:hidden;background:#1a252f;display:flex;fl
       <button id="btnWaveformFs" class="active" onclick="userSetView('waveform')">波形</button>
       <button id="btnSpectrumBarFs" onclick="userSetView('spectrumbar')">频谱条</button>
       <button id="btnSpectrumCurveFs" onclick="userSetView('spectrumcurve')">频谱曲线</button>
+      <button id="btnAIAccFs" onclick="aiAccToggle()" title="AI 实时分离人声，只留伴奏（保留背景和声）">AI伴奏提取</button>
       <select id="selWaveformTimeFs" onchange="setWaveformTime(this.value)" title="波形时长" style="display:none">
         <option value="15">15ms</option>
         <option value="50">50ms</option>
@@ -1399,7 +1403,7 @@ function lyricTipText(header) {
   if (header === 'local') return '歌词来源：本地文件';
   if (header === 'embedded') return '歌词来源：内嵌歌词';
   if (header) {
-    var map = {qq:'QQ音乐', netease:'网易云', lrclib:'LRCLIB', kugou:'酷狗', kuwo:'酷我', migu:'咪咕', lrccx:'lrc.cx'};
+    var map = {qq:'QQ音乐', netease:'网易云', ttplayer:'千千静听', lrclib:'LRCLIB', kugou:'酷狗', kuwo:'酷我', migu:'咪咕', lrccx:'lrc.cx'};
     return '歌词来源：' + (map[header] || header);
   }
   return '歌词来源：在线搜索';
@@ -1468,11 +1472,16 @@ function loadEmbeddedLyrics(songName) {
   xhr.responseType = 'arraybuffer';
   xhr.onload = function() {
     if (xhr.status === 200) {
-      lyrics = parseLRC(decodeBuffer(new Uint8Array(xhr.response)));
+      var text = decodeBuffer(new Uint8Array(xhr.response));
+      lyrics = parseLRC(text);
       if (lyrics.length > 0) {
         hasLyrics=true; renderLyrics();
         showLyricsSourceTip(lyricTipText(xhr.getResponseHeader('X-Lyrics-Source')));
         if (!userSelectedView) setView('lyrics');
+        // 首个接口的结果已上屏；后台若陆续返回匹配度更高的歌词，再轮询刷新
+        if (xhr.getResponseHeader('X-Lyrics-Pending') === '1') {
+          pollLyricsUpgrade(songName, xhr.getResponseHeader('X-Lyrics-Revision'), text);
+        }
       } else {
         if (!userSelectedView) setView('waveform');
       }
@@ -1484,6 +1493,40 @@ function loadEmbeddedLyrics(songName) {
     if (!userSelectedView) setView('waveform');
   };
   xhr.send();
+}
+
+// 渐进式歌词搜索：只在后台仍在进行时做有限次轮询，拿到更高 revision 即刷新显示。
+function pollLyricsUpgrade(songName, initialRev, initialText) {
+  var rev = parseInt(initialRev || '0', 10) || 0;
+  var lastText = initialText || '';
+  [1500, 4000, 8000].forEach(function(delay) {
+    setTimeout(function() {
+      if (currentFileName && currentFileName !== songName) return; // 已切歌，丢弃迟到结果
+      var req = new XMLHttpRequest();
+      req.open('GET', '/api/lyrics/refresh?fileName=' + encodeURIComponent(songName) + '&rev=' + rev + '&_t=' + Date.now(), true);
+      req.onload = function() {
+        var newRev = parseInt(req.getResponseHeader('X-Lyrics-Revision') || '0', 10) || 0;
+        if (newRev > rev) rev = newRev;
+        if (req.status !== 200) return;
+        var txt = req.responseText;
+        if (!txt || txt === lastText) return;
+        var parsed = parseLRC(txt);
+        if (!parsed || parsed.length === 0) return;
+        lastText = txt;
+        var ids = ['lyricsContainer','fsLyricsContainer'];
+        var saved = ids.map(function(id) { var el = document.getElementById(id); return el ? el.scrollTop : 0; });
+        var savedIndex = currentLyricIndex;
+        lyrics = parsed; hasLyrics = true;
+        renderLyrics();
+        currentLyricIndex = savedIndex;
+        setTimeout(function() {
+          ids.forEach(function(id, i) { var el = document.getElementById(id); if (el) el.scrollTop = saved[i]; });
+        }, 130);
+        showLyricsSourceTip(lyricTipText(req.getResponseHeader('X-Lyrics-Source')));
+      };
+      req.send();
+    }, delay);
+  });
 }
 
 function renderLyrics() {
@@ -1564,6 +1607,7 @@ function lyricShift(d) {
 }
 
 function openLyricPicker() {
+  stopLyricPickPoll();
   document.getElementById('lyricPickTitle').value = '';
   document.getElementById('lyricPickArtist').value = '';
   // 显示当前音频文件绝对路径：有些文件仅有歌名，路径里可能含歌手等信息线索
@@ -1581,28 +1625,72 @@ function openLyricPicker() {
     })
     .catch(function() {});
 }
+var lyricPickGen = 0;
+var lyricPickTimer = null;
+function stopLyricPickPoll() {
+  lyricPickGen++;
+  if (lyricPickTimer) { clearTimeout(lyricPickTimer); lyricPickTimer = null; }
+}
+// 后台陆续返回的更匹配候选：按递增间隔轮询快照，pending=0 或用户切走即停止
+function scheduleLyricPickPoll(gen, key, rev, step) {
+  var delays = [500, 900, 1500, 2500, 3500, 4500, 4500, 4500, 4500];
+  if (gen !== lyricPickGen || step >= delays.length) return;
+  lyricPickTimer = setTimeout(function() {
+    if (gen !== lyricPickGen) return;
+    fetch('/api/lyrics/candidates/refresh?key=' + encodeURIComponent(key) + '&rev=' + rev)
+      .then(function(res) {
+        var nrev = parseInt(res.headers.get('X-Lyric-Candidates-Revision') || '0', 10);
+        var pending = res.headers.get('X-Lyric-Candidates-Pending') !== '0';
+        if (gen !== lyricPickGen) return null;
+        var nextRev = nrev > rev ? nrev : rev;
+        if (res.status !== 200) return {arr: null, rev: nextRev, pending: pending};
+        return res.json().then(function(arr) { return {arr: arr, rev: nextRev, pending: pending}; });
+      })
+      .then(function(d) {
+        if (!d || gen !== lyricPickGen) return;
+        if (d.arr) renderLyricPicker(d.arr, d.pending);
+        if (d.pending) scheduleLyricPickPoll(gen, key, d.rev, step + 1);
+      })
+      .catch(function() {});
+  }, delays[step]);
+}
 function doLyricSearch() {
+  var gen = ++lyricPickGen;
+  if (lyricPickTimer) { clearTimeout(lyricPickTimer); lyricPickTimer = null; }
   var t = encodeURIComponent(document.getElementById('lyricPickTitle').value.trim());
   var a = encodeURIComponent(document.getElementById('lyricPickArtist').value.trim());
   var list = document.getElementById('lyricPickerList');
   list.innerHTML = '<div style="color:#aaa;padding:20px;text-align:center">正在搜索各接口歌词候选…</div>';
   fetch('/api/lyrics/candidates?fileName=' + encodeURIComponent(currentFileName || currentFilePath) + '&title=' + t + '&artist=' + a)
-    .then(function(res) { return res.json(); })
-    .then(function(arr) { renderLyricPicker(arr); })
-    .catch(function() { list.innerHTML = '<div style="color:#d9534f;padding:20px;text-align:center">搜索失败，请重试</div>'; });
+    .then(function(res) {
+      var key = res.headers.get('X-Lyric-Candidates-Key') || '';
+      var rev = parseInt(res.headers.get('X-Lyric-Candidates-Revision') || '0', 10);
+      var pending = res.headers.get('X-Lyric-Candidates-Pending') !== '0';
+      return res.json().then(function(arr) { return {arr: arr, key: key, rev: rev, pending: pending}; });
+    })
+    .then(function(d) {
+      if (gen !== lyricPickGen) return;
+      renderLyricPicker(d.arr, d.pending);
+      if (d.pending && d.key) scheduleLyricPickPoll(gen, d.key, d.rev, 0);
+    })
+    .catch(function() { if (gen === lyricPickGen) list.innerHTML = '<div style="color:#d9534f;padding:20px;text-align:center">搜索失败，请重试</div>'; });
 }
-function renderLyricPicker(arr) {
+function renderLyricPicker(arr, pending) {
   var list = document.getElementById('lyricPickerList');
+  var scroll = list.scrollTop;
   list.innerHTML = '';
-  if (!arr || !arr.length) { list.innerHTML = '<div style="color:#aaa;padding:20px;text-align:center">没有可用的歌词候选</div>'; return; }
+  if (!arr || !arr.length) {
+    list.innerHTML = '<div style="color:#aaa;padding:20px;text-align:center">' + (pending ? '正在搜索各接口歌词候选…' : '没有可用的歌词候选') + '</div>';
+    return;
+  }
   arr.forEach(function(c) {
     var item = document.createElement('div');
     item.style.cssText = 'padding:8px 10px;margin:4px 0;background:#243744;border:1px solid #2c3e50;border-radius:4px;cursor:pointer;color:#fff;display:flex;align-items:center;gap:8px;flex-wrap:nowrap';
     item.onmouseover = function(){ item.style.background = '#2c3e50'; };
     item.onmouseout = function(){ item.style.background = '#243744'; };
     var badge = document.createElement('span');
-    badge.style.cssText = 'background:#428bca;color:#fff;border-radius:3px;padding:2px 6px;font-size:12px;white-space:nowrap;flex-shrink:0';
-    badge.textContent = c.source;
+    badge.style.cssText = 'background:' + (c.best ? '#5cb85c' : '#428bca') + ';color:#fff;border-radius:3px;padding:2px 6px;font-size:12px;white-space:nowrap;flex-shrink:0';
+    badge.textContent = c.source + (c.best ? ' · 最匹配' : '');
     var info = document.createElement('span');
     info.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
     var dur = '';
@@ -1612,8 +1700,16 @@ function renderLyricPicker(arr) {
     item.onclick = function() { applyLyricPicker(c.lyrics, c.source); };
     list.appendChild(item);
   });
+  if (pending) {
+    var more = document.createElement('div');
+    more.style.cssText = 'color:#aaa;padding:8px;text-align:center;font-size:12px';
+    more.textContent = '还在搜索其它接口，结果会自动更新…';
+    list.appendChild(more);
+  }
+  list.scrollTop = scroll;
 }
 function applyLyricPicker(lrcText, source) {
+  stopLyricPickPoll();
   lyrics = parseLRC(lrcText);
   if (!lyrics.length) { alert('该候选没有时间轴歌词'); return; }
   currentLyricIndex = 0; lyricOffset = 0; hasLyrics = true;
@@ -1624,6 +1720,7 @@ function applyLyricPicker(lrcText, source) {
   try { fetch('/api/lyrics/save?fileName=' + encodeURIComponent(currentFileName), { method: 'POST', body: lrcText }); } catch (e) {}
 }
 function closeLyricPicker() {
+  stopLyricPickPoll();
   document.getElementById('lyricPickerMask').style.display = 'none';
 }
 
@@ -1662,15 +1759,81 @@ function setVolume(v) { if(audio) audio.volume = v/100; }
 function showIdleTip() { var el = document.getElementById('idleTip'); if (el) el.style.display = 'flex'; }
 function hideIdleTip() { var el = document.getElementById('idleTip'); if (el) el.style.display = 'none'; }
 
+// ===== AI 伴奏提取（UVR MDX-Net 和声模型：服务端边分离边推流式 MP3） =====
+// 说明：AI 流是实时生成的，没有固定时长，进度条不可拖动。
+// aiAccOn 是「模式开关」：手动打开后一直保持，切歌自动对新歌继续分离，只有手动点击才关闭。
+var aiAccOn = false;
+var aiAccFailed = false;  // 本次 AI 流失败已回退原唱，避免 onerror 反复回退
+var lastPlayUrl = '';
+function aiAccBuildUrl(){
+  var q = [];
+  if(currentFileName) q.push('name=' + encodeURIComponent(currentFileName));
+  if(currentFilePath) q.push('p=' + encodeURIComponent(currentFilePath));
+  return '/api/ai-accompaniment?' + q.join('&') + '&t=' + Date.now();
+}
+function aiAccReport(){
+  try {
+    var msg = {action:'aiAccState', enabled:aiAccOn};
+    if(window.opener&&!window.opener.closed) window.opener.postMessage(msg,'*');
+    else if(window.parent&&window.parent!==window) window.parent.postMessage(msg,'*');
+  } catch(e){}
+}
+function aiAccUpdateButtons(){
+  ['btnAIAcc','btnAIAccFs'].forEach(function(id){
+    var b=document.getElementById(id); if(!b) return;
+    b.classList.toggle('active', aiAccOn);
+    b.textContent = aiAccOn ? 'AI伴奏 ✓' : 'AI伴奏提取';
+  });
+}
+// keepMode=true：仅临时回退原唱但保持模式开关（推理失败时不自动关闭，仍可手动关闭或切歌重试）
+function aiAccBackToOriginal(tip, keepMode){
+  if(!keepMode){
+    aiAccOn = false;
+    aiAccUpdateButtons();
+    aiAccReport();
+  }
+  aiAccFailed = true;
+  audio.__errSkipped = false;
+  if(lastPlayUrl){
+    audio.src = lastPlayUrl + '?t=' + Date.now();
+    audio.play().catch(function(){});
+  }
+  if(tip) showTip(tip);
+}
+function aiAccToggle(){
+  if(aiAccOn){ aiAccBackToOriginal('已关闭 AI 伴奏，切回原唱', false); return; }
+  if(!lastPlayUrl){ showTip('请先播放一首歌曲'); return; }
+  fetch('/api/ai-accompaniment/status').then(function(r){return r.json();}).then(function(s){
+    if(!s.enabled || !s.available){
+      showTip('AI 伴奏不可用：' + (s.reason || '未启用，请检查 ktv_config.json'));
+      return;
+    }
+    if(s.busy){ showTip('已有 AI 伴奏任务在运行，请稍候'); return; }
+    aiAccOn = true;
+    aiAccFailed = false;
+    aiAccUpdateButtons();
+    aiAccReport();
+    showTip('AI 伴奏已开启：首次加载模型约 5~10 秒，之后边分离边播放（切歌保持开启）');
+    audio.src = aiAccBuildUrl();
+    audio.play().catch(function(){});
+  }).catch(function(){ showTip('AI 伴奏状态查询失败，请检查服务'); });
+}
+
 function playAudio(url, name, path) {
   currentFileName = name;
   currentFilePath = path || '';
+  // AI 伴奏是持久模式：切歌不复位开关，直接对新曲目继续分离；只有手动点击才关闭
+  lastPlayUrl = url;
+  aiAccFailed = false;
+  aiAccUpdateButtons();
+  aiAccReport();
+  audio.__errSkipped = false;
   document.getElementById('songTitle').textContent = name;
   hideIdleTip();
   if (!audioCtx) initAudioAnalyser();
   // 切歌时恢复默认动态上限
   dynamicTopDb = defaultTopDb;
-  audio.src = url + '?t=' + Date.now();
+  audio.src = aiAccOn ? aiAccBuildUrl() : (url + '?t=' + Date.now());
   audio.volume = document.getElementById('volumeSlider').value / 100;
   audio.play().catch(function(){});
   if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
@@ -1694,16 +1857,24 @@ function playAudio(url, name, path) {
       document.getElementById('totalTime').textContent = '直播流';
     }
     updateLyrics();
+    // 画中画置顶后原页面可能被浏览器节流，setInterval 重绘变慢导致歌词窗定格。
+    // 借音频播放进度事件（声音在走就触发）补一次重绘，保证镜像流持续推帧。
+    if (ktvPinMirrorVideo && !ktvPinMirrorVideo.paused && ktvPinMirrorDraw) ktvPinMirrorDraw();
   };
   audio.onended = function() { stopAnim(); showIdleTip(); if(window.opener&&!window.opener.closed) window.opener.postMessage({action:"ended"},"*"); else if(window.parent&&window.parent!==window) window.parent.postMessage({action:"ended"},"*"); };
   audio.onerror = function() {
     stopAnim();
     if (audio.__errSkipped) return;
+    // AI 伴奏失败不当作「文件损坏」：临时回退原唱，但保持模式开关，避免误触发 5 秒后切下一首
+    if (aiAccOn && !aiAccFailed) {
+      aiAccBackToOriginal('AI 伴奏提取失败，已临时切回原唱（可手动关闭或切歌重试）', true);
+      return;
+    }
     audio.__errSkipped = true;
     pcErrShow();
   };
 
-  showTip("正在播放：" + name);
+  showTip(aiAccOn ? ("正在播放：" + name + "（AI 伴奏模式）") : ("正在播放：" + name));
   loadLyrics(name);
   document.getElementById('playInfo').style.display = 'block';
   document.getElementById('currentSong').textContent = '正在播放：' + name;
@@ -1765,6 +1936,7 @@ window.addEventListener("message", function(e) {
   else if (e.data.action === "volumeBoost") { // 主控端全局音量提升开关
     setVB(e.data.enabled, true);
   }
+  else if (e.data.action === "aiAccToggle") { aiAccToggle(); } // 主控端 AI 伴奏按钮
 });
 
 // 手机遥控：播放/暂停
@@ -1803,6 +1975,119 @@ window.addEventListener('load', function() {
     }, 100);
   }
 });
+
+// ===== 播放窗口「置顶」开关（纯前端画中画） =====
+// 网页无权把浏览器窗口本身设为系统级置顶（那是操作系统窗口管理权限）。
+// 浏览器唯一开放的「系统级置顶窗口」前端能力是画中画；本项目是 http://<局域网IP>:82，
+// 能承载完整界面的文档画中画被限制在 HTTPS/localhost，因此这里使用视频画中画：
+// 本页无 video，用离屏 canvas 实时画歌名/当前歌词，captureStream 喂给隐藏 video 再进画中画。
+var ktvPinOn = false;
+var ktvPinMirrorVideo = null;
+var ktvPinMirrorDraw = null; // 镜像画布的重绘函数，供播放进度事件驱动（防止后台定时器节流导致画中画定格）
+
+function ktvPinSetUI(on, tip) {
+  var b = document.getElementById('ktvPinBtn');
+  if (!b) return;
+  b.style.background = on ? 'rgba(92,184,92,0.9)' : 'rgba(0,0,0,0.55)';
+  b.textContent = on ? '📌 歌词置顶' : '📌 置顶';
+  if (tip) b.title = tip;
+  try { localStorage.setItem('ktvPinOn', on ? '1' : '0'); } catch (e) {}
+}
+
+function ktvPinToast(msg) {
+  if (typeof showTip === 'function') { showTip(msg); return; }
+  var d = document.createElement('div');
+  d.style.cssText = 'position:fixed;top:20px;left:50%;transform:translateX(-50%);z-index:2147483600;background:rgba(26,37,47,.95);color:#fff;padding:10px 22px;border-radius:6px;font-size:15px';
+  d.textContent = msg;
+  document.body.appendChild(d);
+  setTimeout(function() { if (d.parentNode) d.parentNode.removeChild(d); }, 3500);
+}
+
+// 离屏画布：把歌名 + 当前/下一句歌词画成一个视频流，供纯音频页面使用画中画
+function ktvPinEnsureMirror() {
+  if (ktvPinMirrorVideo) return ktvPinMirrorVideo;
+  if (!document.createElement('canvas').captureStream) return null;
+  var c = document.createElement('canvas');
+  c.width = 640; c.height = 360;
+  var ctx = c.getContext('2d');
+  function draw() {
+    ctx.fillStyle = '#151f28';
+    ctx.fillRect(0, 0, 640, 360);
+    ctx.textAlign = 'center';
+    var t = document.getElementById('songTitle');
+    ctx.fillStyle = '#5bc0de';
+    ctx.font = 'bold 26px "Microsoft YaHei",sans-serif';
+    ctx.fillText((t && t.textContent ? t.textContent : 'KTV 音频播放').slice(0, 40), 320, 78, 600);
+    var cur = '', next = '';
+    if (typeof lyrics !== 'undefined' && lyrics && lyrics.length) {
+      var idx = Math.min(typeof currentLyricIndex !== 'undefined' ? currentLyricIndex : 0, lyrics.length - 1);
+      cur = (lyrics[idx] && lyrics[idx].text) || '';
+      next = (lyrics[idx + 1] && lyrics[idx + 1].text) || '';
+    }
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 32px "Microsoft YaHei",sans-serif';
+    ctx.fillText(cur || '♪', 320, 190, 600);
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.font = '22px "Microsoft YaHei",sans-serif';
+    ctx.fillText(next, 320, 250, 600);
+    ctx.fillStyle = '#f0ad4e';
+    ctx.font = '18px sans-serif';
+    ctx.fillText('KTV 置顶歌词窗', 320, 330);
+  }
+  draw();
+  setInterval(draw, 250);
+  ktvPinMirrorDraw = draw;
+  var v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.autoplay = true;
+  v.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-10px;top:-10px';
+  v.srcObject = c.captureStream(5);
+  document.body.appendChild(v);
+  var p = v.play();
+  if (p && p.catch) p.catch(function() {});
+  ktvPinMirrorVideo = v;
+  return v;
+}
+
+// 必须同步发起 requestPictureInPicture（浏览器要求 transient user activation），
+// 镜像流在页面加载时就已准备好，因此点击后无需等待任何异步操作。
+async function ktvTogglePin() {
+  if (document.pictureInPictureElement) {
+    try { await document.exitPictureInPicture(); } catch (e) {}
+    return;
+  }
+  var v = ktvPinEnsureMirror();
+  if (!v || !document.pictureInPictureEnabled || !v.requestPictureInPicture) {
+    ktvPinToast('此浏览器不支持画中画（需 Chrome/Edge/Firefox 桌面版）');
+    return;
+  }
+  if (v.readyState < 1) { ktvPinToast('置顶画面还在准备，稍等一下再点'); return; }
+  try {
+    await v.requestPictureInPicture();
+    ktvPinOn = true;
+    ktvPinSetUI(true, '歌词画面置顶小窗已开启，点击可退出');
+    ktvPinToast('已开启置顶画中画（歌词小窗）');
+  } catch (e) {
+    ktvPinToast('置顶失败：' + (e && e.name ? e.name : '浏览器拒绝了请求'));
+  }
+}
+
+// 画中画事件不冒泡，必须用捕获阶段；同时也覆盖用户从浏览器菜单进入/退出的情况
+document.addEventListener('enterpictureinpicture', function() {
+  ktvPinOn = true;
+  ktvPinSetUI(true, '歌词画面置顶小窗已开启，点击可退出');
+}, true);
+document.addEventListener('leavepictureinpicture', function() {
+  ktvPinOn = false;
+  ktvPinSetUI(false, '把歌词画面放进系统级置顶小窗');
+}, true);
+// 提前准备镜像流，保证点击开关时能在用户手势内直接请求画中画
+ktvPinEnsureMirror();
+try {
+  if (localStorage.getItem('ktvPinOn') === '1') {
+    var _pinB = document.getElementById('ktvPinBtn');
+    if (_pinB) { _pinB.textContent = '📌 恢复置顶'; _pinB.title = '上次开启过置顶，点击重新开启（浏览器要求手动点击）'; }
+  }
+} catch (e) {}
 </script>
 </body>
 </html>

@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/mozillazg/go-pinyin"
@@ -65,30 +66,30 @@ func ConfigHandler(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method == http.MethodGet {
 		result := struct {
-		MediaDirs    []string `json:"mediaDirs"`
-		Port         string   `json:"port"`
-		QREnabled    bool     `json:"qrEnabled"`
-		QRServerAddr string   `json:"qrServerAddr"`
-		QRPassword   string   `json:"qrPassword"`
-		QRMode        string   `json:"qrMode"`
-		QRCtrlEnabled bool     `json:"qrCtrlEnabled"`
-		AudioTranscodeBitrate int `json:"audioTranscodeBitrate"`
-		EverythingEnabled bool   `json:"everythingEnabled"`
-		EverythingPath    string `json:"everythingPath"`
-		EverythingPort    string `json:"everythingPort"`
-	}{
-		MediaDirs:    mediaDirs,
-		Port:         port,
-		QREnabled:    qrEnabled,
-		QRServerAddr: qrServerAddr,
-		QRPassword:   qrPassword,
-		QRMode:       qrMode,
-		QRCtrlEnabled: qrCtrlEnabled,
-		AudioTranscodeBitrate: audioTranscodeBitrate,
-		EverythingEnabled: everythingEnabled,
-		EverythingPath:    everythingPath,
-		EverythingPort:    everythingPort,
-	}
+			MediaDirs             []string `json:"mediaDirs"`
+			Port                  string   `json:"port"`
+			QREnabled             bool     `json:"qrEnabled"`
+			QRServerAddr          string   `json:"qrServerAddr"`
+			QRPassword            string   `json:"qrPassword"`
+			QRMode                string   `json:"qrMode"`
+			QRCtrlEnabled         bool     `json:"qrCtrlEnabled"`
+			AudioTranscodeBitrate int      `json:"audioTranscodeBitrate"`
+			EverythingEnabled     bool     `json:"everythingEnabled"`
+			EverythingPath        string   `json:"everythingPath"`
+			EverythingPort        string   `json:"everythingPort"`
+		}{
+			MediaDirs:             mediaDirs,
+			Port:                  port,
+			QREnabled:             qrEnabled,
+			QRServerAddr:          qrServerAddr,
+			QRPassword:            qrPassword,
+			QRMode:                qrMode,
+			QRCtrlEnabled:         qrCtrlEnabled,
+			AudioTranscodeBitrate: audioTranscodeBitrate,
+			EverythingEnabled:     everythingEnabled,
+			EverythingPath:        everythingPath,
+			EverythingPort:        everythingPort,
+		}
 		json.NewEncoder(w).Encode(result)
 		return
 	}
@@ -101,17 +102,17 @@ func ConfigHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		var config struct {
-			MediaDirs    []string `json:"mediaDirs"`
-			Port         string   `json:"port"`
-			QREnabled    bool     `json:"qrEnabled"`
-			QRServerAddr string   `json:"qrServerAddr"`
-			QRPassword   string   `json:"qrPassword"`
-			QRMode        string   `json:"qrMode"`
-			QRCtrlEnabled bool     `json:"qrCtrlEnabled"`
-			AudioTranscodeBitrate int `json:"audioTranscodeBitrate"`
-			EverythingEnabled bool   `json:"everythingEnabled"`
-			EverythingPath    string `json:"everythingPath"`
-			EverythingPort    string `json:"everythingPort"`
+			MediaDirs             []string `json:"mediaDirs"`
+			Port                  string   `json:"port"`
+			QREnabled             bool     `json:"qrEnabled"`
+			QRServerAddr          string   `json:"qrServerAddr"`
+			QRPassword            string   `json:"qrPassword"`
+			QRMode                string   `json:"qrMode"`
+			QRCtrlEnabled         bool     `json:"qrCtrlEnabled"`
+			AudioTranscodeBitrate int      `json:"audioTranscodeBitrate"`
+			EverythingEnabled     bool     `json:"everythingEnabled"`
+			EverythingPath        string   `json:"everythingPath"`
+			EverythingPort        string   `json:"everythingPort"`
 		}
 
 		if err := json.Unmarshal(data, &config); err != nil {
@@ -264,6 +265,37 @@ func utf8ToGBK(s string) ([]byte, error) {
 	return result, nil
 }
 
+// 曲库里 26 万首歌只涉及几千个不同汉字，但旧实现每个字都重新查字典/转 GBK，
+// 占整遍扫描的 60%。这里按 rune 缓存一次，后续命中直接取字符串。
+var (
+	pinyinInitialCache sync.Map // rune -> string
+	pinyinFullCache    sync.Map // rune -> string
+)
+
+func pinyinInitialCached(r rune) string {
+	if v, ok := pinyinInitialCache.Load(r); ok {
+		return v.(string)
+	}
+	s := pinyinInitial(r)
+	pinyinInitialCache.Store(r, s)
+	return s
+}
+
+func pinyinFullCached(r rune) string {
+	if v, ok := pinyinFullCache.Load(r); ok {
+		return v.(string)
+	}
+	args := pinyin.NewArgs()
+	args.Style = pinyin.Normal
+	py := pinyin.Pinyin(string(r), args)
+	s := ""
+	if len(py) > 0 && len(py[0]) > 0 {
+		s = py[0][0]
+	}
+	pinyinFullCache.Store(r, s)
+	return s
+}
+
 // computePinyinInitials 计算字符串中所有汉字的拼音首字母序列
 // 例如："张国荣-风继续吹" → "ZGRFJXC"
 func computePinyinInitials(s string) string {
@@ -274,7 +306,7 @@ func computePinyinInitials(s string) string {
 		} else if r >= 'A' && r <= 'Z' {
 			buf.WriteByte(byte(r))
 		} else if unicode.Is(unicode.Han, r) {
-			buf.WriteString(pinyinInitial(r))
+			buf.WriteString(pinyinInitialCached(r))
 		}
 		// 跳过其他字符（数字、标点、空格等）
 	}
@@ -285,8 +317,6 @@ func computePinyinInitials(s string) string {
 // 英文、数字原样保留（转小写）；标点、空格等分隔符跳过。
 // 例如："张国荣-风继续吹" → "zhangguorongfengjixuchui"；"Beyond-海阔天空" → "beyondhaikuotiankong"
 func computePinyinFull(s string) string {
-	args := pinyin.NewArgs()
-	args.Style = pinyin.Normal
 	var buf strings.Builder
 	for _, r := range s {
 		switch {
@@ -297,10 +327,7 @@ func computePinyinFull(s string) string {
 		case r >= '0' && r <= '9':
 			buf.WriteRune(r)
 		case unicode.Is(unicode.Han, r):
-			py := pinyin.Pinyin(string(r), args)
-			if len(py) > 0 && len(py[0]) > 0 {
-				buf.WriteString(py[0][0])
-			}
+			buf.WriteString(pinyinFullCached(r))
 		}
 		// 其他字符（标点、空格等）跳过
 	}
@@ -315,8 +342,10 @@ type SingerIndexItem struct {
 }
 
 // SingerIndexHandler 返回歌手首字母索引
-//  不带 letter：返回轻量字母概要 {"letters":[...]}，供前端渲染字母条；
-//  带 letter=X&page=&pageSize=：返回该字母下歌手分页 {items,total,...}。
+//
+//	不带 letter：返回轻量字母概要 {"letters":[...]}，供前端渲染字母条；
+//	带 letter=X&page=&pageSize=：返回该字母下歌手分页 {items,total,...}。
+//
 // 歌手数量庞大，分页可显著节省流量并降低浏览器渲染压力。
 func SingerIndexHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

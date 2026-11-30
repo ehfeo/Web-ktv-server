@@ -68,6 +68,16 @@ dist/
 # WorkBuddy 本地记忆
 .workbuddy/
 
+# Python 缓存
+__pycache__/
+*.pyc
+
+# AI 伴奏试听工具生成的音频/日志（体积大，且含用户曲目）
+tools/karaoke_tester/outputs/
+
+# 远端推理引擎副本：由 make_remote_engine.py 从用户自备工具包生成，不入库
+tools/remote_pilot/remote_streaming_demucs.py
+
 # 调试/临时文件（下划线开头的开发产物）
 _*.png
 _*.ps1

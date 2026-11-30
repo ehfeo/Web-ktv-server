@@ -23,9 +23,13 @@ const lyricAPIBase = "https://api.ygking.top"
 
 // 搜索结果缓存：同一文件名不重复请求外部接口，避免点歌时频繁拉起搜索。
 // 同时记录命中来源，便于前端展示"歌词来源：xxx"。
+// revision/settled 供渐进式搜索使用：后台陆续返回更匹配结果时 revision 递增，
+// 前端 /api/lyrics/refresh 据此判断是否需要刷新当前显示的歌词。
 type lyricCacheEntry struct {
-	lyrics string
-	source string
+	lyrics   string
+	source   string
+	revision int
+	settled  bool
 }
 
 var lyricOnlineCache struct {
@@ -101,6 +105,19 @@ type LyricNeteaseLyricResult struct {
 
 var lyricHTTPClient = &http.Client{Timeout: 8 * time.Second}
 
+// 预编译常用正则：渐进式搜索会对每个来源逐行扫描歌词文本，
+// 避免在热路径里反复 regexp.MustCompile 造成额外开销。
+var (
+	lyricStripTagRe   = regexp.MustCompile(`\[[^\]]*\]|\([^)]*\)|（[^）]*）`)
+	lyricSepRe        = regexp.MustCompile(`[-_.,，。·•|/\\]+`)
+	lyricSpaceRe      = regexp.MustCompile(`\s+`)
+	lyricSplitRe      = regexp.MustCompile(`\s+-\s+|\s+–\s+|\s+—\s+`)
+	lyricLeadingNumRe = regexp.MustCompile(`^\d+\s*[.、．\-‐—]\s*`)
+	lyricTimestampRe  = regexp.MustCompile(`\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]`)
+	lyricTimeRe       = regexp.MustCompile(`\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]`)
+	lyricLrcTagRe     = regexp.MustCompile(`(?im)\[(ti|ar|al|by|offset):([^\]]*)\]`)
+)
+
 func lyricHTTPGet(rawURL string) (string, error) {
 	req, err := http.NewRequest("GET", rawURL, nil)
 	if err != nil {
@@ -125,10 +142,9 @@ func lyricHTTPGet(rawURL string) (string, error) {
 // lyricCleanName 归一化：去后缀标签、去括号/方括号内容、小写、压缩空白
 func lyricCleanName(name string) string {
 	text := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(filepath.Base(name), filepath.Ext(name))))
-	reStrip := regexp.MustCompile(`\[[^\]]*\]|\([^)]*\)|（[^）]*）`)
-	text = reStrip.ReplaceAllString(text, " ")
-	text = regexp.MustCompile(`[-_.,，。·•|/\\]+`).ReplaceAllString(text, " ")
-	text = regexp.MustCompile(`\s+`).ReplaceAllString(text, " ")
+	text = lyricStripTagRe.ReplaceAllString(text, " ")
+	text = lyricSepRe.ReplaceAllString(text, " ")
+	text = lyricSpaceRe.ReplaceAllString(text, " ")
 	return strings.TrimSpace(text)
 }
 
@@ -136,14 +152,14 @@ func lyricCleanName(name string) string {
 // 支持 "艺人 - 歌名" 等多种分隔符。
 func lyricParseTrackName(path string) (title, artist string) {
 	stem := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-	stem = regexp.MustCompile(`\[[^\]]*\]|\([^)]*\)|（[^）]*）`).ReplaceAllString(stem, " ")
-	stem = regexp.MustCompile(`\s+`).ReplaceAllString(strings.TrimSpace(stem), " ")
-	parts := regexp.MustCompile(`\s+-\s+|\s+–\s+|\s+—\s+`).Split(stem, 2)
+	stem = lyricStripTagRe.ReplaceAllString(stem, " ")
+	stem = lyricSpaceRe.ReplaceAllString(strings.TrimSpace(stem), " ")
+	parts := lyricSplitRe.Split(stem, 2)
 	if len(parts) == 2 {
 		return strings.TrimSpace(parts[1]), strings.TrimSpace(parts[0])
 	}
 	// 无歌手分隔：可能形如 "06.歌名" / "12 歌名"，剥掉前导数字序号，仅剩歌名
-	stemNoNum := regexp.MustCompile(`^\d+\s*[.、．\-‐—]\s*`).ReplaceAllString(stem, "")
+	stemNoNum := lyricLeadingNumRe.ReplaceAllString(stem, "")
 	if stemNoNum != "" && stemNoNum != stem {
 		stem = stemNoNum
 	}
@@ -173,7 +189,7 @@ func lyricSimilarity(a, b string) float64 {
 }
 
 func lyricHasTimestamps(text string) bool {
-	return regexp.MustCompile(`\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]`).MatchString(text)
+	return lyricTimestampRe.MatchString(text)
 }
 
 func lyricSearchQQ(keyword string) ([]LyricQQSong, error) {
@@ -435,89 +451,9 @@ func lyricSearchLrcCx(title, artist string) (string, error) {
 	return "", nil
 }
 
-// lyricSearchLocal 检查同目录同名 .lrc 是否已有内容。
-// 返回在线命中的歌词及其来源接口代码（ASCII，如"qq"、"netease"），未命中则返回 ("","")。
-func lyricSearchOnline(mediaPath, songName string) (string, string) {
-	// 缓存
-	if cached, ok := lyricGetCached(songName); ok {
-		return cached.lyrics, cached.source
-	}
-
-	var lyrics, source string
-	title, artist := lyricParseTrackName(mediaPath)
-	duration := getDuration(mediaPath) // 0 表示未知
-
-	// 源1：QQ音乐（api.ygking.top）—— 按 时长→歌名→歌手 匹配
-	if lyrics == "" {
-		candidates := lyricGatherCandidates(title, artist)
-		if len(candidates) > 0 {
-			if best := lyricPickBest(candidates, title, artist, duration); best != nil {
-				if lrc, err := lyricFetchQQ(best.Mid); err == nil && lyricHasTimestamps(lrc) {
-					lyrics = lrc
-					source = "qq"
-				}
-			}
-		}
-	}
-	// 源2：网易云音乐
-	if lyrics == "" {
-		neteaseCandidates := lyricGatherNeteaseCandidates(title, artist)
-		if len(neteaseCandidates) > 0 {
-			if best := lyricPickBestNetease(neteaseCandidates, title, artist, duration); best != nil {
-				if lrc, err := lyricFetchNetease(best.Id); err == nil && lyricHasTimestamps(lrc) {
-					lyrics = lrc
-					source = "netease"
-				}
-			}
-		}
-	}
-	// 源3：LRCLIB
-	if lyrics == "" {
-		if lc := lyricSearchLrclib(title, artist, duration); lc != "" {
-			lyrics = lc
-			source = "lrclib"
-		}
-	}
-	// 源4：酷狗
-	if lyrics == "" {
-		if lc := lyricSearchKugou(title, artist, duration); lc != "" {
-			lyrics = lc
-			source = "kugou"
-		}
-	}
-	// 源5：酷我
-	if lyrics == "" {
-		if lc := lyricSearchKuwo(title, artist, duration); lc != "" {
-			lyrics = lc
-			source = "kuwo"
-		}
-	}
-	// 源6：咪咕
-	if lyrics == "" {
-		if lc := lyricSearchMigu(title, artist, duration); lc != "" {
-			lyrics = lc
-			source = "migu"
-		}
-	}
-	// 源7：api.lrc.cx（服务端直接匹配）
-	if lyrics == "" {
-		if artist != "" {
-			if lrc, err := lyricSearchLrcCx(title, artist); err == nil && lrc != "" {
-				lyrics = lrc
-				source = "lrccx"
-			}
-		}
-		if lyrics == "" {
-			if lrc, err := lyricSearchLrcCx(title, ""); err == nil && lrc != "" {
-				lyrics = lrc
-				source = "lrccx"
-			}
-		}
-	}
-
-	lyricSetCache(songName, lyricCacheEntry{lyrics: lyrics, source: source})
-	return lyrics, source
-}
+// lyricSearchOnline 的渐进式实现见 handler_lyrics_progressive.go：
+// 所有歌词源并发发起，首个返回即采用，后续更匹配的结果再刷新，
+// 不再串行等待每个接口返回。
 
 // lyricGatherNeteaseCandidates 按多种关键词组合拉取网易云候选，去重返回。
 func lyricGatherNeteaseCandidates(title, artist string) []LyricNeteaseSong {

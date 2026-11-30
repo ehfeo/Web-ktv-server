@@ -3,10 +3,12 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io/ioutil"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -16,14 +18,14 @@ type MediaFile struct {
 	Name        string `json:"name"`
 	DisplayName string `json:"displayName,omitempty"` // 同名歌曲时带大小标注，仅供前端显示
 	Path        string `json:"path"`
-	Dir         string `json:"dir"`                    // 所属曲库目录的绝对路径
-	Type        string `json:"type"`                 // video / audio
+	Dir         string `json:"dir"`  // 所属曲库目录的绝对路径
+	Type        string `json:"type"` // video / audio
 	Singer      string `json:"singer"`
-	Language    string `json:"language"`    // 语种（从文件名解析）
-	Category    string `json:"category"`    // 曲种（从文件名解析）
-	Size        int64  `json:"size"`        // 文件大小（字节）
-	PinyinInit  string `json:"pinyinInit"`   // 预计算的拼音首字母，用于拼音搜索
-	PinyinFull  string `json:"pinyinFull"`   // 预计算的拼音全拼，用于全拼搜索
+	Language    string `json:"language"`           // 语种（从文件名解析）
+	Category    string `json:"category"`           // 曲种（从文件名解析）
+	Size        int64  `json:"size"`               // 文件大小（字节）
+	PinyinInit  string `json:"pinyinInit"`         // 预计算的拼音首字母，用于拼音搜索
+	PinyinFull  string `json:"pinyinFull"`         // 预计算的拼音全拼，用于全拼搜索
 	Reviewed    *bool  `json:"reviewed,omitempty"` // 审核状态，only: false=未审核待审核，nil=非上传/已过审(无需标记)
 }
 
@@ -72,104 +74,79 @@ var mediaScanVideoExts = []string{
 	"asf", "divx", "f4v", "mxf", "wtv",
 }
 
-// 扫描媒体文件（带进度回调）
-func getMediaListWithProgress(callback ScanProgressCallback) []MediaFile {
-	var list []MediaFile
-	var totalFiles int
-	var currentCount int
-
-	// 支持的格式
-	exts := make(map[string]bool, len(mediaScanAudioExts)+len(mediaScanVideoExts))
-	for _, e := range mediaScanAudioExts {
-		exts[e] = true
-	}
+// buildMediaFile 由 Walk 到的文件信息构造统一格式的 MediaFile，
+// scanDir 与 getMediaListWithProgress 共用，保证两条扫描路径字段完全一致。
+func buildMediaFile(dir, path string, info os.FileInfo, ext string) MediaFile {
+	t := "audio"
 	for _, e := range mediaScanVideoExts {
-		exts[e] = true
-	}
-	isVideoExt := func(ext string) bool {
-		for _, e := range mediaScanVideoExts {
-			if e == ext {
-				return true
-			}
+		if e == ext {
+			t = "video"
+			break
 		}
-		return false
 	}
 
-	// 先统计所有媒体目录中支持格式的文件总数
-	for _, dir := range mediaDirs {
-		filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
-			if err != nil {
-				return nil
-			}
-			if !info.IsDir() {
-				ext := strings.ToLower(filepath.Ext(info.Name()))
-				if len(ext) > 1 {
-					ext = ext[1:]
-				}
-				if exts[ext] {
-					totalFiles++
-				}
-			}
-			return nil
-		})
+	name := info.Name()
+	singer, language, category := parseFilenameFields(name)
+	relPath, _ := filepath.Rel(dir, path)
+	// 添加目录前缀以区分不同目录的文件，确保使用正斜杠
+	fullPath := filepath.Base(dir) + "/" + strings.ReplaceAll(relPath, "\\", "/")
+	base := strings.TrimSuffix(name, filepath.Ext(name))
+
+	return MediaFile{
+		Name:       name,
+		Path:       fullPath,
+		Dir:        dir,
+		Type:       t,
+		Singer:     singer,
+		Language:   language,
+		Category:   category,
+		Size:       info.Size(),
+		PinyinInit: computePinyinInitials(base),
+		PinyinFull: computePinyinFull(base),
+	}
+}
+
+// 扫描媒体文件（带进度回调）：单遍遍历，边数边建列表。
+// estimatedTotal 可选，用上次缓存的数量估算分母，省掉专门统计的那一整遍 Walk。
+func getMediaListWithProgress(callback ScanProgressCallback, estimatedTotal ...int) []MediaFile {
+	exts := buildMediaExts()
+	totalFiles := 0
+	if len(estimatedTotal) > 0 {
+		totalFiles = estimatedTotal[0]
 	}
 
-	// 递归扫描所有媒体目录
-	for _, dir := range mediaDirs {
-		filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
-			if err != nil {
-				return err
+	// 按物理盘并发；计数与回调串行化，保证进度单调不回退
+	var current int64
+	var cbMu sync.Mutex
+	results := make([][]MediaFile, len(mediaDirs))
+	var wg sync.WaitGroup
+	for _, group := range groupDirsByVolume(mediaDirs) {
+		wg.Add(1)
+		go func(group []int) {
+			defer wg.Done()
+			for _, idx := range group {
+				dir := mediaDirs[idx]
+				list := make([]MediaFile, 0, 1024)
+				walkMediaFiles(dir, exts, func(path string, info os.FileInfo, ext string) {
+					list = append(list, buildMediaFile(dir, path, info, ext))
+					if callback != nil {
+						n := atomic.AddInt64(&current, 1)
+						cbMu.Lock()
+						callback(int(n), totalFiles, info.Name())
+						cbMu.Unlock()
+					}
+				})
+				results[idx] = list
 			}
-
-			if info.IsDir() {
-				return nil
-			}
-
-			ext := strings.ToLower(filepath.Ext(info.Name()))
-			if len(ext) > 1 {
-				ext = ext[1:]
-			}
-			if !exts[ext] {
-				return nil
-			}
-
-			currentCount++
-
-			// 类型判断
-			t := "audio"
-			if isVideoExt(ext) {
-				t = "video"
-			}
-
-			// 歌手/语种/曲种提取（文件名格式：歌手-歌名-语种-歌曲类别）
-			name := info.Name()
-			singer, language, category := parseFilenameFields(name)
-
-			relPath, _ := filepath.Rel(dir, path)
-			// 添加目录前缀以区分不同目录的文件，确保使用正斜杠
-			fullPath := filepath.Base(dir) + "/" + strings.ReplaceAll(relPath, "\\", "/")
-
-			list = append(list, MediaFile{
-				Name:       name,
-				Path:       fullPath,
-				Dir:        dir,
-				Type:       t,
-				Singer:     singer,
-				Language:   language,
-				Category:   category,
-				PinyinInit: computePinyinInitials(strings.TrimSuffix(name, filepath.Ext(name))),
-				PinyinFull: computePinyinFull(strings.TrimSuffix(name, filepath.Ext(name))),
-			})
-
-			// 回调进度
-			if callback != nil {
-				callback(currentCount, totalFiles, info.Name())
-			}
-
-			return nil
-		})
+		}(group)
 	}
+	wg.Wait()
 
+	// 按配置目录顺序合并，与原来的串行实现保持相同缓存顺序
+	var list []MediaFile
+	for _, part := range results {
+		list = append(list, part...)
+	}
 	return list
 }
 
@@ -196,14 +173,14 @@ func getSingerList() []string {
 
 // 拆分缓存：固定目录（启动时扫描一次）+ 上传目录（上传后重扫）
 var (
-	cachedFixedMediaList  []MediaFile // 配置中的固定目录缓存
-	cachedUploadMediaList []MediaFile // 上传目录缓存
-	uploadDirPath         string      // 上传目录绝对路径（待审核）
-	approvedDirPath       string      // 已审核目录绝对路径（Approved，通过后文件移入）
-	cachedMergedMediaList []MediaFile // 拼接+去重后的完整缓存
-	cachedLowerNames      []string    // 与 cachedMergedMediaList 对应的小写名称，加速搜索
-	cachedLowerPinyins    []string    // 与 cachedMergedMediaList 对应的小写拼音首字母，加速搜索
-	cachedLowerPinyinsFull []string   // 与 cachedMergedMediaList 对应的小写拼音全拼，加速搜索
+	cachedFixedMediaList   []MediaFile // 配置中的固定目录缓存
+	cachedUploadMediaList  []MediaFile // 上传目录缓存
+	uploadDirPath          string      // 上传目录绝对路径（待审核）
+	approvedDirPath        string      // 已审核目录绝对路径（Approved，通过后文件移入）
+	cachedMergedMediaList  []MediaFile // 拼接+去重后的完整缓存
+	cachedLowerNames       []string    // 与 cachedMergedMediaList 对应的小写名称，加速搜索
+	cachedLowerPinyins     []string    // 与 cachedMergedMediaList 对应的小写拼音首字母，加速搜索
+	cachedLowerPinyinsFull []string    // 与 cachedMergedMediaList 对应的小写拼音全拼，加速搜索
 )
 
 // pathToAbsFile 媒体路径到绝对文件路径的映射（从内存曲库构建，O(1)查找）
@@ -220,67 +197,10 @@ var basenameToAbsFile struct {
 
 // scanDir 扫描单个目录中的媒体文件
 func scanDir(dir string) []MediaFile {
-	var list []MediaFile
-
-	exts := make(map[string]bool, len(mediaScanAudioExts)+len(mediaScanVideoExts))
-	for _, e := range mediaScanAudioExts {
-		exts[e] = true
-	}
-	for _, e := range mediaScanVideoExts {
-		exts[e] = true
-	}
-	isVideoExt := func(ext string) bool {
-		for _, e := range mediaScanVideoExts {
-			if e == ext {
-				return true
-			}
-		}
-		return false
-	}
-
-	filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return nil
-		}
-		if info.IsDir() {
-			return nil
-		}
-
-		ext := strings.ToLower(filepath.Ext(info.Name()))
-		if len(ext) > 1 {
-			ext = ext[1:]
-		}
-		if !exts[ext] {
-			return nil
-		}
-
-		t := "audio"
-		if isVideoExt(ext) {
-			t = "video"
-		}
-
-		name := info.Name()
-		singer, language, category := parseFilenameFields(name)
-
-		relPath, _ := filepath.Rel(dir, path)
-		fullPath := filepath.Base(dir) + "/" + strings.ReplaceAll(relPath, "\\", "/")
-
-		list = append(list, MediaFile{
-			Name:       name,
-			Path:       fullPath,
-			Dir:        dir,
-			Type:       t,
-			Singer:     singer,
-			Language:   language,
-			Category:   category,
-			Size:       info.Size(),
-			PinyinInit: computePinyinInitials(strings.TrimSuffix(name, filepath.Ext(name))),
-			PinyinFull: computePinyinFull(strings.TrimSuffix(name, filepath.Ext(name))),
-		})
-
-		return nil
+	list := make([]MediaFile, 0, 1024)
+	walkMediaFiles(dir, buildMediaExts(), func(path string, info os.FileInfo, ext string) {
+		list = append(list, buildMediaFile(dir, path, info, ext))
 	})
-
 	return list
 }
 
@@ -574,9 +494,25 @@ func hasMediaCache() bool {
 	return err == nil
 }
 
+// mediaCacheFixedCount 只读缓存里固定目录的数量，作为重新扫描时的进度分母，
+// 避免为了显示百分比而先完整遍历一遍所有曲库盘。
+func mediaCacheFixedCount() int {
+	data, err := ioutil.ReadFile(mediaCacheFile)
+	if err != nil {
+		return 0
+	}
+	var d struct {
+		FixedList []json.RawMessage `json:"fixedList"`
+	}
+	if json.Unmarshal(data, &d) != nil {
+		return 0
+	}
+	return len(d.FixedList)
+}
+
 // 初始化媒体列表缓存
-func initMediaCache() {
-	// 计算上传目录路径
+// initUploadPaths 计算上传/已审核目录（均在 exe 所在盘，不与曲库盘抢 IO）
+func initUploadPaths() {
 	exePath, err := os.Executable()
 	if err == nil {
 		uploadDirPath = filepath.Join(filepath.Dir(exePath), "uploads")
@@ -584,18 +520,22 @@ func initMediaCache() {
 		approvedDirPath = filepath.Join(filepath.Dir(exePath), "Approved")
 		os.MkdirAll(approvedDirPath, 0755)
 	}
+}
 
-	// 扫描固定目录（配置中的 mediaDirs，跳过上传目录避免重复）
-	cachedFixedMediaList = []MediaFile{}
-	for _, dir := range mediaDirs {
-		if uploadDirPath != "" && filepath.Clean(dir) == filepath.Clean(uploadDirPath) {
+// initMediaCacheWithFixedList 复用已扫描好的固定目录结果，避免启动流程
+// 为了显示进度而完整扫一遍、随后初始化缓存又完整扫第二遍。
+func initMediaCacheWithFixedList(fixedList []MediaFile) {
+	initUploadPaths()
+
+	cachedFixedMediaList = make([]MediaFile, 0, len(fixedList))
+	for _, f := range fixedList {
+		if uploadDirPath != "" && filepath.Clean(f.Dir) == filepath.Clean(uploadDirPath) {
 			continue
 		}
-		list := scanDir(dir)
-		cachedFixedMediaList = append(cachedFixedMediaList, list...)
+		cachedFixedMediaList = append(cachedFixedMediaList, f)
 	}
 
-	// 扫描上传目录（待审核）+ 已审核目录（Approved）
+	// 上传目录（待审核）+ 已审核目录（Approved）：本地盘，串行即可
 	cachedUploadMediaList = []MediaFile{}
 	if uploadDirPath != "" {
 		cachedUploadMediaList = append(cachedUploadMediaList, scanDir(uploadDirPath)...)
@@ -609,6 +549,25 @@ func initMediaCache() {
 
 	rebuildMergedCache()
 	saveMediaCache()
+}
+
+func initMediaCache() {
+	initUploadPaths()
+
+	// 固定目录：按卷并发，同卷串行
+	dirs := make([]string, 0, len(mediaDirs))
+	for _, dir := range mediaDirs {
+		if uploadDirPath != "" && filepath.Clean(dir) == filepath.Clean(uploadDirPath) {
+			continue
+		}
+		dirs = append(dirs, dir)
+	}
+	parts := scanDirsParallel(dirs)
+	fixed := make([]MediaFile, 0)
+	for _, p := range parts {
+		fixed = append(fixed, p...)
+	}
+	initMediaCacheWithFixedList(fixed)
 }
 
 // 分页获取媒体列表

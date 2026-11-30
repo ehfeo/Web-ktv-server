@@ -23,7 +23,7 @@
 | **平台 / Platform** | Windows 7 SP1 ~ Windows 11（32 位 + 64 位） |
 | **部署 / Deploy** | 单文件 exe，免安装，免数据库 |
 | **依赖 / Dependencies** | ffmpeg.exe + ffprobe.exe（放程序同目录） |
-| **亮点 / Highlights** | 拼音搜索 · 双屏点歌 · 扫码遥控 · GPU 转码 · 实时歌词 · 边下边播 |
+| **亮点 / Highlights** | 拼音搜索 · 双屏点歌 · 扫码遥控 · GPU 转码 · 实时歌词 · AI 伴奏提取 · 边下边播 |
 | **许可证 / License** | [MIT](LICENSE) |
 
 ---
@@ -32,6 +32,8 @@
 
 - [简体中文](#简体中文)
   - [功能特性](#功能特性)
+    - [AI 伴奏提取（v1.15 新增）](#-ai-伴奏提取v115-新增)
+    - [歌词与置顶（v1.15 改进）](#-歌词与置顶v115-改进)
   - [界面截图](#界面截图)
   - [快速开始](#快速开始)
   - [从源码编译](#从源码编译)
@@ -48,7 +50,7 @@
 
 Web KTV Server 是一个轻量级的**局域网 KTV 双屏点歌系统**：一台 Windows 主机 +  ffmpeg 即可运行，电视/投影仪作为播放屏，任意设备的浏览器作为点歌屏，手机扫码即可遥控。适合家庭 KTV、练歌房、量贩式 KTV 包间、公司活动等场景。
 
-核心能力：**10 毫秒级拼音搜索**（16 万首曲库）、**原唱/伴奏一键切换**、**实时滚动歌词**、**GPU 硬件转码**（NVENC/QSV/AMF）、**手机扫码点歌**、**待播歌曲下载到本机**。
+核心能力：**10 毫秒级拼音搜索**（26 万首曲库）、**原唱/伴奏一键切换**、**AI 伴奏实时提取**（本机或局域网 GPU 算力机）、**实时滚动歌词**（渐进式多源聚合）、**GPU 硬件转码**（NVENC/QSV/AMF）、**手机扫码点歌**、**待播歌曲下载到本机**。
 
 ### 功能特性
 
@@ -84,9 +86,27 @@ Web KTV Server 是一个轻量级的**局域网 KTV 双屏点歌系统**：一�
 - 多音轨文件自动拆分为 `原文件名(音轨1)`、`原文件名(音轨2)` 等多个文件
 - 下载产物本地缓存（24 小时自动清理），重复下载秒出
 
-#### ⚡ 性能与稳定性（v1.14 改进）
+#### 🎵 AI 伴奏提取（v1.15 新增）
+- 播放页一键开启「AI伴奏提取」：**切歌自动对新歌继续分离，只有手动点击才关闭**；失败临时回原唱但保持开关
+- 使用 UVR MDX-Net `KARA_2` 和声模型，比普通伴奏模型更好地保留背景和声
+- 两种算力模式（`ktv_config.json` 的 `aiAccMode`）：
+  - `local`：本机推理，零依赖外部机器；实测 rtf ≈ 0.86（CPU）
+  - `remote`：局域网高配机跑常驻服务（GPU/DirectML），首声约 3 秒、rtf ≈ 0.06；前端零改动
+- 码率规则：原音频 ≤ 320kbps 沿用原码率，> 320kbps / 无损自动降到 256kbps
+- **伴奏保存在源文件同目录**：`<原名> - 伴奏.mp3`，可拖动进度条；源文件变更后自动失效重算；中途切歌不留半成品
+- 远端部署、环境变量与安全说明见 [tools/remote_pilot/README.md](tools/remote_pilot/README.md)；配置模板见 [ktv_config.example.json](ktv_config.example.json)
+
+#### 📝 歌词与置顶（v1.15 改进）
+- 在线歌词改为**渐进式聚合**：首个接口返回即上屏，后台继续搜索并按匹配度自动刷新，不再干等所有接口
+- 歌词候选手动匹配支持「最匹配」高亮；新增千千静听歌词源
+- 播放页「📌 置顶」用画中画显示歌词小窗，切换后台也不定格
+
+#### ⚡ 性能与稳定性（v1.15 改进）
+- **曲库扫描按物理磁盘并发**：同盘卷串行、不同盘并发；统计文件数与建索引合并为单遍遍历
+- **汉字拼音按字缓存**：75,409 个文件样本从约 11.5s 降到 2.77s（拼音计算 5.24s → 0.30s），268,280 条缓存逐条核对零差异
 - **ffprobe 探测串行化**：曲库在移动机械硬盘/USB 硬盘时，并发探测不再争抢磁头，批量点歌不再卡顿
 - **磁盘休眠看门狗**：外置硬盘休眠唤醒的耗时在控制台实时可见，慢探测自动记录
+- **控制台防冻结**：禁用 Windows 快速编辑模式 + 异步日志，误点控制台不再卡住 HTTP 服务
 
 #### 💡 省流模式
 - 一键开启，视频实时转码低码率传输
@@ -157,6 +177,13 @@ $env:GOARCH="386"; go build -o ktv-32bit.exe .
 | `port` | 服务端口，默认 `8351` |
 | `audioTranscodeBitrate` | 音频实时转码码率（32-512 kbps） |
 | `everythingEnabled` / `everythingPath` / `everythingPort` | Everything 全盘扩充搜索 |
+| `aiAccEnabled` | 是否启用「AI伴奏提取」按钮 |
+| `aiAccMode` | `local`（本机推理）或 `remote`（局域网算力机）；默认 `local` |
+| `aiAccToolDir` / `aiAccModel` / `aiAccPrebufferSec` | 本地模式：轻量工具包目录、模型、预缓冲秒数 |
+| `aiAccRemoteURL` / `aiAccRemoteToken` | 远端模式：服务地址与口令（请自行修改，勿用演示值） |
+| `aiAccKeepWav` | 是否保留分离的临时 WAV（默认 false） |
+
+完整示例见 [ktv_config.example.json](ktv_config.example.json)。
 
 ### 技术栈与架构
 
@@ -165,8 +192,9 @@ $env:GOARCH="386"; go build -o ktv-32bit.exe .
 - **GPU 全流水线**：CUDA 解码 + NVENC 编码（QSV/AMF 同样支持），无 GPU 自动回退 CPU
 - **Web Audio API** 实时可视化，预分配缓冲零 GC
 - **QR 中继架构**：内置/外接两种二维码服务器模式，支持跨网段扫码点歌
-- **曲库索引**：缓存 + 增量扫描 + 预计算搜索索引（拼音首字母），16 万首 10ms 出结果
+- **曲库索引**：缓存 + 按物理盘并发的单遍扫描 + 汉字级拼音缓存，26 万首 10ms 出结果
 - **探测串行化**：ffprobe 全局互斥锁，机械硬盘曲库下避免磁头争抢
+- **AI 伴奏**：Go 桥接 ONNX Runtime（KARA_2）→ 拆 PCM 轨 → libmp3lame 流式 MP3；可选远端 DirectML GPU 服务，结果缓存到源文件目录
 
 ### 常见问题
 
@@ -185,6 +213,12 @@ A: 浏览器能直接播的（H.264 MP4 等）直接播；不兼容的（HEVC/H.
 **Q: 下载已点歌曲支持多音轨文件吗？**
 A: 支持。选"仅音频流"或"MP3"时，多音轨文件会自动按 `原文件名(音轨1)`、`原文件名(音轨2)` 拆成多个文件下载。
 
+**Q: AI 伴奏提取需要额外的机器吗？**
+A: 不需要。`aiAccMode: "local"` 直接用本机 CPU；有局域网高配机时可按 [tools/remote_pilot/README.md](tools/remote_pilot/README.md) 改成 `remote` 吃 GPU，速度提升约一个数量级。两种模式都把伴奏缓存在源文件目录，第二次点歌不再推理。
+
+**Q: 生成的 ` - 伴奏.mp3` 会出现在点歌列表里吗？**
+A: 会——它们位于曲库目录内，会被当成普通歌曲扫描。想要隐藏可在扫描处按该后缀过滤；想直接点伴奏来唱则无需改动。
+
 ---
 
 ## English
@@ -193,7 +227,7 @@ A: 支持。选"仅音频流"或"MP3"时，多音轨文件会自动按 `原文�
 
 Web KTV Server is a lightweight **LAN KTV dual-screen karaoke server**: one Windows PC + FFmpeg, and your TV/projector becomes the playback screen while any browser becomes the remote. No database, no client install — download one ~10 MB exe and go. Ideal for home KTV, practice rooms, KTV booths and company events.
 
-Core capabilities: **10 ms pinyin search** (160k songs), **one-click vocal/accompaniment switch**, **real-time scrolling lyrics**, **GPU-accelerated transcoding** (NVENC/QSV/AMF), **QR-code phone remote**, and **download queued songs to your device**.
+Core capabilities: **10 ms pinyin search** (260k songs), **one-click vocal/accompaniment switch**, **AI accompaniment extraction** (local PC or a LAN GPU box), **progressive real-time lyrics**, **GPU-accelerated transcoding** (NVENC/QSV/AMF), **QR-code phone remote**, and **download queued songs to your device**.
 
 ### Features
 
@@ -229,9 +263,27 @@ Core capabilities: **10 ms pinyin search** (160k songs), **one-click vocal/accom
 - Multi-track files split automatically into `name(音轨1)`, `name(音轨2)`, …
 - Local product cache with 24 h auto-cleanup; repeat downloads are instant
 
-#### ⚡ Performance & Stability (improved in v1.14)
-- **Serialized ffprobe**: concurrent probes no longer fight over the disk head when the library lives on a mechanical/USB HDD — batch selection stays smooth
-- **Disk-sleep watchdog**: spin-up costs on external drives are now logged with timing
+#### 🎵 AI Accompaniment Extraction (new in v1.15)
+- One-click toggle on the player: **stays on across song changes**; a failed extraction falls back to the original vocal temporarily without resetting the switch
+- Uses UVR MDX-Net `KARA_2`, which preserves backing vocals better than generic accompaniment models
+- Two compute modes (`aiAccMode` in `ktv_config.json`):
+  - `local`: on-PC inference, no extra machine; measured rtf ≈ 0.86 on CPU
+  - `remote`: a persistent service on a LAN GPU box (DirectML); first sound ≈ 3 s, rtf ≈ 0.06; no front-end changes
+- Bitrate rule: keep source bitrate when ≤ 320 kbps; downmix/re-encode to 256 kbps for > 320 kbps or lossless sources
+- **Result cached next to the source file** as `<name> - 伴奏.mp3`, seekable and auto-invalidated when the source changes; aborted plays leave no partial file
+- Remote deployment, environment variables and security notes: [tools/remote_pilot/README.md](tools/remote_pilot/README.md); config template: [ktv_config.example.json](ktv_config.example.json)
+
+#### 📝 Lyrics & Picture-in-Picture (improved in v1.15)
+- Progressive online lyrics: first available source renders immediately, background sources refine the match and refresh in place
+- Manual lyric picker marks the best cross-source match; added a Qianqianjingting lyric source
+- "📌 Pin" shows lyrics in a picture-in-picture window that keeps updating in the background
+
+#### ⚡ Performance & Stability (improved in v1.15)
+- **Library scan parallelized by physical disk**: volumes on the same disk are scanned serially, different disks concurrently; file counting and index building merged into one pass
+- **Pinyin memoized per Chinese character**: 75,409-file sample 11.5s → 2.77s (pinyin work 5.24s → 0.30s), zero diff over 268,280 cached entries
+- **Serialized ffprobe**: concurrent probes no longer fight over the disk head when the library lives on a mechanical/USB HDD
+- **Disk-sleep watchdog**: spin-up costs on external drives are logged with timing
+- **Console freeze guard**: Windows QuickEdit mode disabled + async logging, so an accidental console click cannot block HTTP handlers
 
 #### 💡 Low-Bandwidth Mode
 - One-click real-time low-bitrate transcoding
@@ -283,6 +335,13 @@ Saved to `ktv_config.json` next to the program:
 | `port` | Server port, default `8351` |
 | `audioTranscodeBitrate` | Live audio transcode bitrate (32-512 kbps) |
 | `everythingEnabled` / `everythingPath` / `everythingPort` | Everything whole-drive expanded search |
+| `aiAccEnabled` | Enables the "AI accompaniment" button |
+| `aiAccMode` | `local` (on-PC inference) or `remote` (LAN compute box); defaults to `local` |
+| `aiAccToolDir` / `aiAccModel` / `aiAccPrebufferSec` | Local mode: toolkit directory, model, pre-buffer seconds |
+| `aiAccRemoteURL` / `aiAccRemoteToken` | Remote mode: service URL and token (change the demo token!) |
+| `aiAccKeepWav` | Keep intermediate WAV files (default false) |
+
+See [ktv_config.example.json](ktv_config.example.json) for a full template.
 
 ### Tech Stack
 
@@ -291,8 +350,9 @@ Saved to `ktv_config.json` next to the program:
 - **Full GPU pipeline**: CUDA decode + NVENC encode (QSV/AMF too), CPU fallback
 - **Web Audio API** visualization with preallocated zero-GC buffers
 - **QR relay architecture**: built-in / external QR server modes, cross-subnet support
-- **Library index**: cache + incremental scan + precomputed pinyin index
+- **Library index**: cache + single-pass scan parallelized by physical disk + character-level pinyin memoization
 - **Serialized ffprobe** mutex for mechanical-HDD libraries
+- **AI accompaniment**: Go bridge to ONNX Runtime (KARA_2) → PCM stem split → libmp3lame streaming MP3; optional remote DirectML GPU service with results cached beside the source file
 
 ### FAQ
 
@@ -310,6 +370,12 @@ A: Browser-native ones (H.264 MP4 etc.) play directly; incompatible ones (HEVC/H
 
 **Q: Multi-track files when downloading?**
 A: Yes — audio-only and MP3 modes split them into `name(音轨1)`, `name(音轨2)`, … automatically.
+
+**Q: Does AI accompaniment need a second machine?**
+A: No. With `aiAccMode: "local"` it runs on the KTV PC's CPU. If you have a stronger LAN machine, follow [tools/remote_pilot/README.md](tools/remote_pilot/README.md) and switch to `remote` for roughly an order-of-magnitude speedup. Either way the MP3 is cached beside the source file, so the second play needs no inference.
+
+**Q: Do generated ` - 伴奏.mp3` files show up in the song library?**
+A: Yes — they live inside the library folders and are scanned as normal songs. Filter them out in the scanner if you want them hidden; otherwise you can even select the accompaniment to sing along.
 
 ---
 

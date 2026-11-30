@@ -49,7 +49,14 @@ func LyricsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("X-Lyrics-Source", source)
-		saveLyricsAsLRC(foundPath, lyrics)
+		// 在线结果由渐进式聚合任务统一写 .lrc（后台拿到更匹配结果时会安全覆盖），
+		// 此处不再单独写文件，避免与后台刷新互相覆盖。
+		if e, ok := lyricGetCached(fileName); ok {
+			w.Header().Set("X-Lyrics-Revision", strconv.Itoa(e.revision))
+			if !e.settled {
+				w.Header().Set("X-Lyrics-Pending", "1")
+			}
+		}
 		w.Write([]byte(lyrics))
 		return
 	}

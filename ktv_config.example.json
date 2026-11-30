@@ -1,0 +1,24 @@
+{
+  "port": "8351",
+  "audioTranscodeBitrate": 192,
+  "mediaDirs": [
+    "D:\\CloudMusic",
+    "H:\\MTV"
+  ],
+  "everythingEnabled": false,
+  "everythingPath": "C:\\Program Files (x86)\\Everything\\Everything.exe",
+  "everythingPort": "8352",
+  "qrEnabled": true,
+  "qrMode": "internal",
+  "qrCtrlEnabled": false,
+  "qrPassword": "",
+  "qrServerAddr": "",
+  "aiAccEnabled": true,
+  "aiAccMode": "local",
+  "aiAccToolDir": "D:\\tools\\伴奏流式提取",
+  "aiAccModel": "mdx_kara2",
+  "aiAccPrebufferSec": 2,
+  "aiAccKeepWav": false,
+  "aiAccRemoteURL": "http://192.168.1.100:8766",
+  "aiAccRemoteToken": ""
+}

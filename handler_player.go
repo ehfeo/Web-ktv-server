@@ -18,7 +18,7 @@ body{width:100vw;height:100vh;overflow:hidden;background:linear-gradient(135deg,
 video{width:100vw;height:100vh;object-fit:contain;z-index:1}
 .lyrics-container{position:absolute;top:0;left:0;width:calc(100vw - 20px);height:85vh;display:flex;align-items:flex-start;justify-content:flex-start;z-index:10;overflow:hidden;pointer-events:none;margin-right:10px}
 .lyrics{width:100%;height:100%;text-align:center;color:#fff;font-size:26px;line-height:1.9;text-shadow:0 1px 2px rgba(0,0,0,0.5);overflow-y:auto;display:flex;flex-direction:column;align-items:center;pointer-events:auto;box-sizing:border-box;padding:20px 30px 20px 20px}
-.lyrics-source-tip{position:fixed;top:12px;left:14px;z-index:200;background:rgba(0,0,0,0.65);color:#fff;padding:4px 10px;border-radius:4px;font-size:13px;pointer-events:none;transition:opacity 0.3s ease;opacity:1}
+.lyrics-source-tip{position:fixed;top:46px;left:14px;z-index:200;background:rgba(0,0,0,0.65);color:#fff;padding:4px 10px;border-radius:4px;font-size:13px;pointer-events:none;transition:opacity 0.3s ease;opacity:1}
 .lyrics-adj{position:fixed;top:12px;right:16px;z-index:200;display:flex;align-items:center;gap:6px}
 .lyrics-adj button{padding:4px 12px;border:none;border-radius:4px;background:rgba(0,0,0,0.55);color:#fff;font-size:13px;cursor:pointer;transition:background 0.15s ease}
 .lyrics-adj button:hover{background:rgba(66,139,202,0.85)}
@@ -96,6 +96,7 @@ video{width:100vw;height:100vh;object-fit:contain;z-index:1}
   </div>
 </div>
 <div class="tips" id="tipBox"></div>
+<button id="ktvPinBtn" onclick="ktvTogglePin()" title="把播放画面放进系统级置顶小窗（画中画，需 Chrome/Edge/Firefox 桌面版）" style="position:fixed;top:12px;left:14px;z-index:2147483000;background:rgba(0,0,0,0.55);color:#fff;border:1px solid rgba(255,255,255,0.2);border-radius:14px;padding:5px 12px;font-size:13px;cursor:pointer;user-select:none;white-space:nowrap">📌 置顶</button>
 <div class="pc-err-modal" id="pcErrModal" style="display:none">
   <div class="pc-err-dialog">
     <div class="err-icon">&#9888;</div>
@@ -180,6 +181,72 @@ function showTip(text) {
   tip.timer = setTimeout(function() { tip.style.display = "none"; }, 10000);
 }
 
+// ===== 播放窗口「置顶」开关（纯前端画中画） =====
+// 网页无权把浏览器窗口本身设为系统级置顶（那是操作系统窗口管理权限）。
+// 浏览器唯一开放的「系统级置顶窗口」前端能力是画中画；本项目是 http://<局域网IP>:82，
+// 能承载完整界面的文档画中画被限制在 HTTPS/localhost，因此这里使用视频画中画：
+// HTTP 局域网即可用，但置顶的是视频画面小窗，不含歌词与控制条。
+var ktvPinOn = false;
+
+function ktvPinSetUI(on, tip) {
+  var b = document.getElementById('ktvPinBtn');
+  if (!b) return;
+  b.style.background = on ? 'rgba(92,184,92,0.9)' : 'rgba(0,0,0,0.55)';
+  b.textContent = on ? '📌 画面置顶' : '📌 置顶';
+  if (tip) b.title = tip;
+  try { localStorage.setItem('ktvPinOn', on ? '1' : '0'); } catch (e) {}
+}
+
+function ktvPinToast(msg) {
+  if (typeof showTip === 'function') { showTip(msg); return; }
+  if (typeof showToast === 'function') { showToast(msg); return; }
+  var d = document.createElement('div');
+  d.style.cssText = 'position:fixed;top:20px;left:50%;transform:translateX(-50%);z-index:2147483600;background:rgba(26,37,47,.95);color:#fff;padding:10px 22px;border-radius:6px;font-size:15px';
+  d.textContent = msg;
+  document.body.appendChild(d);
+  setTimeout(function() { if (d.parentNode) d.parentNode.removeChild(d); }, 3500);
+}
+
+// 必须同步发起 requestPictureInPicture（浏览器要求 transient user activation），
+// 所以不能先 await 其它异步操作。
+async function ktvTogglePin() {
+  if (document.pictureInPictureElement) {
+    try { await document.exitPictureInPicture(); } catch (e) {}
+    return;
+  }
+  var v = document.querySelector('video');
+  if (!v || !document.pictureInPictureEnabled || !v.requestPictureInPicture) {
+    ktvPinToast('此浏览器不支持画中画（需 Chrome/Edge/Firefox 桌面版）');
+    return;
+  }
+  if (v.readyState < 1) { ktvPinToast('视频还没加载好，稍等一下再点置顶'); return; }
+  try {
+    await v.requestPictureInPicture();
+    ktvPinOn = true;
+    ktvPinSetUI(true, '置顶画中画已开启，点击可退出');
+    ktvPinToast('已开启置顶画中画（仅视频画面，不含歌词/控制条）');
+  } catch (e) {
+    ktvPinToast('置顶失败：' + (e && e.name ? e.name : '浏览器拒绝了请求'));
+  }
+}
+
+// 画中画事件不冒泡，必须用捕获阶段；同时也覆盖用户从浏览器右键菜单进入/退出的情况
+document.addEventListener('enterpictureinpicture', function() {
+  ktvPinOn = true;
+  ktvPinSetUI(true, '置顶画中画已开启，点击可退出');
+}, true);
+document.addEventListener('leavepictureinpicture', function() {
+  ktvPinOn = false;
+  ktvPinSetUI(false, '把播放画面放进系统级置顶小窗');
+}, true);
+// 重开播放窗口时若上次开着置顶，提示手动恢复（浏览器不允许页面自动进画中画）
+try {
+  if (localStorage.getItem('ktvPinOn') === '1') {
+    var _pinB = document.getElementById('ktvPinBtn');
+    if (_pinB) { _pinB.textContent = '📌 恢复置顶'; _pinB.title = '上次开启过置顶，点击重新开启（浏览器要求手动点击）'; }
+  }
+} catch (e) {}
+
 // 播放失败弹窗：显示 5 秒后自动通知主控端切下一首（主控 nextSong 会移除失败项，队列空则停）
 var _pcErrTimer = null;
 function pcErrClose() {
@@ -248,7 +315,7 @@ function lyricTipText(header) {
   if (header === 'local') return '歌词来源：本地文件';
   if (header === 'embedded') return '歌词来源：内嵌歌词';
   if (header) {
-    var map = {qq:'QQ音乐', netease:'网易云', lrclib:'LRCLIB', kugou:'酷狗', kuwo:'酷我', migu:'咪咕', lrccx:'lrc.cx'};
+    var map = {qq:'QQ音乐', netease:'网易云', ttplayer:'千千静听', lrclib:'LRCLIB', kugou:'酷狗', kuwo:'酷我', migu:'咪咕', lrccx:'lrc.cx'};
     return '歌词来源：' + (map[header] || header);
   }
   return '歌词来源：在线搜索';
@@ -332,6 +399,10 @@ function loadEmbeddedLyrics(songName) {
       if (lyrics.length > 0) {
         renderLyrics();
         showLyricsSourceTip(lyricTipText(xhr.getResponseHeader('X-Lyrics-Source')));
+        // 首个接口的结果已上屏；后台若陆续返回匹配度更高的歌词，再轮询刷新
+        if (xhr.getResponseHeader('X-Lyrics-Pending') === '1') {
+          pollLyricsUpgrade(songName, xhr.getResponseHeader('X-Lyrics-Revision'), text);
+        }
       } else {
         document.getElementById("lyrics").innerHTML = '<div class="lyrics-line">暂无歌词</div>';
       }
@@ -343,6 +414,38 @@ function loadEmbeddedLyrics(songName) {
     document.getElementById("lyrics").innerHTML = '<div class="lyrics-line">暂无歌词</div>';
   };
   xhr.send();
+}
+
+// 渐进式歌词搜索：只在后台仍在进行时做有限次轮询，拿到更高 revision 即刷新显示。
+function pollLyricsUpgrade(songName, initialRev, initialText) {
+  var rev = parseInt(initialRev || '0', 10) || 0;
+  var lastText = initialText || '';
+  [1500, 4000, 8000].forEach(function(delay) {
+    setTimeout(function() {
+      if (currentFileName && currentFileName !== songName) return; // 已切歌，丢弃迟到结果
+      var req = new XMLHttpRequest();
+      req.open('GET', '/api/lyrics/refresh?fileName=' + encodeURIComponent(songName) + '&rev=' + rev + '&_t=' + Date.now(), true);
+      req.onload = function() {
+        var newRev = parseInt(req.getResponseHeader('X-Lyrics-Revision') || '0', 10) || 0;
+        if (newRev > rev) rev = newRev;
+        if (req.status !== 200) return;
+        var txt = req.responseText;
+        if (!txt || txt === lastText) return;
+        var parsed = parseLRC(txt);
+        if (!parsed || parsed.length === 0) return;
+        lastText = txt;
+        var container = document.getElementById('lyricsContainer');
+        var savedScroll = container ? container.scrollTop : 0;
+        var savedIndex = currentLyricIndex;
+        lyrics = parsed;
+        renderLyrics();
+        currentLyricIndex = savedIndex;
+        if (container) setTimeout(function() { container.scrollTop = savedScroll; }, 130);
+        showLyricsSourceTip(lyricTipText(req.getResponseHeader('X-Lyrics-Source')));
+      };
+      req.send();
+    }, delay);
+  });
 }
 
 function renderLyrics() {
@@ -418,6 +521,7 @@ function lyricShift(d) {
 }
 
 function openLyricPicker() {
+  stopLyricPickPoll();
   document.getElementById('lyricPickTitle').value = '';
   document.getElementById('lyricPickArtist').value = '';
   var list = document.getElementById('lyricPickerList');
@@ -433,28 +537,72 @@ function openLyricPicker() {
     })
     .catch(function() {});
 }
+var lyricPickGen = 0;
+var lyricPickTimer = null;
+function stopLyricPickPoll() {
+  lyricPickGen++;
+  if (lyricPickTimer) { clearTimeout(lyricPickTimer); lyricPickTimer = null; }
+}
+// 后台陆续返回的更匹配候选：按递增间隔轮询快照，pending=0 或用户切走即停止
+function scheduleLyricPickPoll(gen, key, rev, step) {
+  var delays = [500, 900, 1500, 2500, 3500, 4500, 4500, 4500, 4500];
+  if (gen !== lyricPickGen || step >= delays.length) return;
+  lyricPickTimer = setTimeout(function() {
+    if (gen !== lyricPickGen) return;
+    fetch('/api/lyrics/candidates/refresh?key=' + encodeURIComponent(key) + '&rev=' + rev)
+      .then(function(res) {
+        var nrev = parseInt(res.headers.get('X-Lyric-Candidates-Revision') || '0', 10);
+        var pending = res.headers.get('X-Lyric-Candidates-Pending') !== '0';
+        if (gen !== lyricPickGen) return null;
+        var nextRev = nrev > rev ? nrev : rev;
+        if (res.status !== 200) return {arr: null, rev: nextRev, pending: pending};
+        return res.json().then(function(arr) { return {arr: arr, rev: nextRev, pending: pending}; });
+      })
+      .then(function(d) {
+        if (!d || gen !== lyricPickGen) return;
+        if (d.arr) renderLyricPicker(d.arr, d.pending);
+        if (d.pending) scheduleLyricPickPoll(gen, key, d.rev, step + 1);
+      })
+      .catch(function() {});
+  }, delays[step]);
+}
 function doLyricSearch() {
+  var gen = ++lyricPickGen;
+  if (lyricPickTimer) { clearTimeout(lyricPickTimer); lyricPickTimer = null; }
   var t = encodeURIComponent(document.getElementById('lyricPickTitle').value.trim());
   var a = encodeURIComponent(document.getElementById('lyricPickArtist').value.trim());
   var list = document.getElementById('lyricPickerList');
   list.innerHTML = '<div style="color:#aaa;padding:20px;text-align:center">正在搜索各接口歌词候选…</div>';
   fetch('/api/lyrics/candidates?fileName=' + encodeURIComponent(currentFileName || currentFilePath) + '&title=' + t + '&artist=' + a)
-    .then(function(res) { return res.json(); })
-    .then(function(arr) { renderLyricPicker(arr); })
-    .catch(function() { list.innerHTML = '<div style="color:#d9534f;padding:20px;text-align:center">搜索失败，请重试</div>'; });
+    .then(function(res) {
+      var key = res.headers.get('X-Lyric-Candidates-Key') || '';
+      var rev = parseInt(res.headers.get('X-Lyric-Candidates-Revision') || '0', 10);
+      var pending = res.headers.get('X-Lyric-Candidates-Pending') !== '0';
+      return res.json().then(function(arr) { return {arr: arr, key: key, rev: rev, pending: pending}; });
+    })
+    .then(function(d) {
+      if (gen !== lyricPickGen) return;
+      renderLyricPicker(d.arr, d.pending);
+      if (d.pending && d.key) scheduleLyricPickPoll(gen, d.key, d.rev, 0);
+    })
+    .catch(function() { if (gen === lyricPickGen) list.innerHTML = '<div style="color:#d9534f;padding:20px;text-align:center">搜索失败，请重试</div>'; });
 }
-function renderLyricPicker(arr) {
+function renderLyricPicker(arr, pending) {
   var list = document.getElementById('lyricPickerList');
+  var scroll = list.scrollTop;
   list.innerHTML = '';
-  if (!arr || !arr.length) { list.innerHTML = '<div style="color:#aaa;padding:20px;text-align:center">没有可用的歌词候选</div>'; return; }
+  if (!arr || !arr.length) {
+    list.innerHTML = '<div style="color:#aaa;padding:20px;text-align:center">' + (pending ? '正在搜索各接口歌词候选…' : '没有可用的歌词候选') + '</div>';
+    return;
+  }
   arr.forEach(function(c) {
     var item = document.createElement('div');
     item.style.cssText = 'padding:8px 10px;margin:4px 0;background:#243744;border:1px solid #2c3e50;border-radius:4px;cursor:pointer;color:#fff;display:flex;align-items:center;gap:8px;flex-wrap:nowrap';
     item.onmouseover = function(){ item.style.background = '#2c3e50'; };
     item.onmouseout = function(){ item.style.background = '#243744'; };
     var badge = document.createElement('span');
-    badge.style.cssText = 'background:#428bca;color:#fff;border-radius:3px;padding:2px 6px;font-size:12px;white-space:nowrap;flex-shrink:0';
-    badge.textContent = c.source;
+    badge.style.cssText = 'background:' + (c.best ? '#5cb85c' : '#428bca') + ';color:#fff;border-radius:3px;padding:2px 6px;font-size:12px;white-space:nowrap;flex-shrink:0';
+    badge.textContent = c.source + (c.best ? ' · 最匹配' : '');
     var info = document.createElement('span');
     info.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
     var dur = '';
@@ -464,8 +612,16 @@ function renderLyricPicker(arr) {
     item.onclick = function() { applyLyricPicker(c.lyrics, c.source); };
     list.appendChild(item);
   });
+  if (pending) {
+    var more = document.createElement('div');
+    more.style.cssText = 'color:#aaa;padding:8px;text-align:center;font-size:12px';
+    more.textContent = '还在搜索其它接口，结果会自动更新…';
+    list.appendChild(more);
+  }
+  list.scrollTop = scroll;
 }
 function applyLyricPicker(lrcText, source) {
+  stopLyricPickPoll();
   lyrics = parseLRC(lrcText);
   if (!lyrics.length) { alert('该候选没有时间轴歌词'); return; }
   currentLyricIndex = 0; lyricOffset = 0;
@@ -477,6 +633,7 @@ function applyLyricPicker(lrcText, source) {
   try { fetch('/api/lyrics/save?fileName=' + encodeURIComponent(currentFileName), { method: 'POST', body: lrcText }); } catch (e) {}
 }
 function closeLyricPicker() {
+  stopLyricPickPoll();
   document.getElementById('lyricPickerMask').style.display = 'none';
 }
 
@@ -621,6 +778,9 @@ function toggleVB() {
 
 function initWebAudio() {
   if (!video) return;
+  // 一个 video 元素只能 createMediaElementSource 一次；已建好链路则直接复用，
+  // 重复 new AudioContext 并绑定同一元素会抛 InvalidStateError 导致播放卡死。
+  if (audioCtx && mediaSource) return;
 
   try {
     if (audioCtx) {
@@ -864,14 +1024,11 @@ function playVideo(url, name, type, path) {
   // 检测是否为流媒体模式（URL包含/api/stream）
   isStreamMode = url.indexOf('/api/stream') !== -1;
 
+  // 复用 video 元素后不能重建 WebAudio：createMediaElementSource(video) 对同一元素
+  // 只能绑定一次，重建会抛 InvalidStateError 使音频链路断裂、切歌卡死。
+  // 因此 audioCtx / mediaSource 随元素常驻，只沿用原链路（若被挂起则恢复）。
   try {
-    if (audioCtx) {
-      audioCtx.close();
-      audioCtx = null;
-      mediaSource = null;
-      splitter = null;
-      merger = null;
-    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
   } catch(e) {}
 
   document.getElementById('btnTranscode').style.display = 'none';
@@ -903,13 +1060,16 @@ function playVideo(url, name, type, path) {
     })
     .catch(function(){ hideTrackWarning(); });
 
-  // 先停止旧视频，终止旧的流媒体HTTP连接
+  // 复用同一个 video 元素：画中画(PiP)绑定的是元素本身，若切歌时重建元素，
+  // 置顶小窗会定格在最后一帧（声音则由新元素正常播放）。因此这里不再 innerHTML 重建，
+  // 只 pause + 换 src（赋新 src 会自动中止旧的媒体/流连接）。
   if (video) {
     video.pause();
-    video.removeAttribute('src');
-    video.load();
+  } else {
+    document.getElementById("videoBox").innerHTML = '<video autoplay controls style="display: block;"></video>';
+    video = document.querySelector("video");
   }
-  // 在重建video之前，保存当前全屏状态（自动切歌时保留全屏）
+  // 保存全屏状态（自动切歌时保留全屏）
   var prevFullscreenElement = null;
   try {
     prevFullscreenElement = document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement;
@@ -917,15 +1077,14 @@ function playVideo(url, name, type, path) {
   // 开始播放时隐藏空闲占位（git 项目信息）
   var idleTipEl = document.getElementById('idleTip');
   if (idleTipEl) idleTipEl.style.display = 'none';
-  // 重建video元素，清除所有旧事件监听器
-  document.getElementById("videoBox").innerHTML = '<video autoplay controls style="display: block;"></video>';
-  video = document.querySelector("video");
   video.src = url + '?t=' + Date.now();
   video.volume = lastVolume;
-  // 如果之前是video元素全屏（被替换会退出全屏），切歌后重新进入全屏
-  // 注意：documentElement全屏不受video替换影响，无需重新请求
-  // 同时：用户主动ESC退出后不再自动重新全屏（userExitedFullscreen标志）
-  if (prevFullscreenElement && prevFullscreenElement !== document.documentElement && !userExitedFullscreen) {
+  // 显式拉起播放：画中画会话下换源未必触发 autoplay，主动 play 更稳妥
+  try { var _pp = video.play(); if (_pp && _pp.catch) _pp.catch(function(){}); } catch(e) {}
+  // 复用video元素后全屏状态会随元素保留，不再需要重建后重新请求全屏。
+  // 仅当浏览器因换源意外退出元素全屏（prevFullscreenElement 为该 video 元素）时补一次，
+  // documentElement 全屏不受影响；用户主动 ESC 退出后不再自动恢复（userExitedFullscreen）。
+  if (prevFullscreenElement === video && !userExitedFullscreen) {
     setTimeout(function() {
       if (!video) return;
       // 切歌瞬间用户未退出全屏，重新请求全屏（用documentElement更稳定）
@@ -950,7 +1109,7 @@ function playVideo(url, name, type, path) {
   // 统一走 WebAudio 以支持自适应音量提升（音量提升默认关闭时为透传）
   try { initWebAudio(); } catch(e) {}
 
-  video.addEventListener("canplay", function() {
+  video.oncanplay = function() {
     switchingSong = false;
     setTimeout(function() {
       // 根据已获取的音轨/声道信息更新按钮（check-tracks可能已返回）
@@ -977,7 +1136,7 @@ function playVideo(url, name, type, path) {
       }
       // 切换失败时（音轨未加载完成等）保持当前按钮状态，等待用户点击或自动重试
     }, 300);
-  });
+  };
 
   function registerKeydownOnce() {
     if (keydownRegistered) return;
@@ -1009,10 +1168,10 @@ function playVideo(url, name, type, path) {
     }
   };
 
-  video.addEventListener("timeupdate", function() {
+  video.ontimeupdate = function() {
     handleTimeUpdate();
     updateLyrics();
-  });
+  };
 
   video.onerror = function(e) {
     if (isTranscoding) {

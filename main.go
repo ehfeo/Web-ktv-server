@@ -13,12 +13,12 @@ import (
 )
 
 var (
-	mediaDirs      []string
-	port           string
-	server         *http.Server
-	serverRunning  bool
-	videoEncoder   string
-	audioEncoder   string
+	mediaDirs     []string
+	port          string
+	server        *http.Server
+	serverRunning bool
+	videoEncoder  string
+	audioEncoder  string
 	// 音频实时转码码率（kbps），默认 192k，范围为 32-512k
 	audioTranscodeBitrate = 192
 	// Everything 搜索扩充
@@ -36,6 +36,16 @@ type Config struct {
 	EverythingEnabled     bool     `json:"everythingEnabled"`
 	EverythingPath        string   `json:"everythingPath"`
 	EverythingPort        string   `json:"everythingPort"`
+	// AI 伴奏提取（UVR MDX-Net 和声模型）
+	AIAccEnabled      *bool  `json:"aiAccEnabled,omitempty"`
+	AIAccToolDir      string `json:"aiAccToolDir"`
+	AIAccModel        string `json:"aiAccModel"`
+	AIAccPrebufferSec int    `json:"aiAccPrebufferSec"`
+	AIAccKeepWav      bool   `json:"aiAccKeepWav"`
+	// 远端算力试点：mode=remote 时走常驻服务，local 为原来的本机推理
+	AIAccMode        string `json:"aiAccMode"`
+	AIAccRemoteURL   string `json:"aiAccRemoteURL"`
+	AIAccRemoteToken string `json:"aiAccRemoteToken"`
 }
 
 func loadConfig() {
@@ -61,13 +71,13 @@ func loadConfig() {
 	} else {
 		mediaDirs = config.MediaDirs
 	}
-	
+
 	if config.Port == "" {
 		port = "82"
 	} else {
 		port = config.Port
 	}
-	
+
 	// 音频实时转码码率：仅接受 32-512kbps，其余用默认 192k
 	if config.AudioTranscodeBitrate >= 32 && config.AudioTranscodeBitrate <= 512 {
 		audioTranscodeBitrate = config.AudioTranscodeBitrate
@@ -76,7 +86,39 @@ func loadConfig() {
 	everythingPath = config.EverythingPath
 	everythingPort = config.EverythingPort
 
+	// AI 伴奏提取：未配置 aiAccEnabled 时默认开启；工具包路径为空则功能自动不可用
+	aiAccEnabled = true
+	if config.AIAccEnabled != nil {
+		aiAccEnabled = *config.AIAccEnabled
+	}
+	aiAccToolDir = config.AIAccToolDir
+	if config.AIAccModel != "" {
+		aiAccModel = config.AIAccModel
+	}
+	if config.AIAccPrebufferSec >= 0 && config.AIAccPrebufferSec <= 30 {
+		aiAccPrebufferSec = config.AIAccPrebufferSec
+	}
+	aiAccKeepWav = config.AIAccKeepWav
+	aiAccMode = "local"
+	if strings.EqualFold(strings.TrimSpace(config.AIAccMode), "remote") {
+		aiAccMode = "remote"
+	}
+	aiAccRemoteURL = strings.TrimRight(strings.TrimSpace(config.AIAccRemoteURL), "/")
+	if strings.TrimSpace(config.AIAccRemoteToken) != "" {
+		aiAccRemoteToken = config.AIAccRemoteToken
+	}
+
 	fmt.Printf("加载配置: mediaDirs=%v, port=%s, audioBitrate=%dk, everything=%v\n", mediaDirs, port, audioTranscodeBitrate, everythingEnabled)
+	if aiAccEnabled {
+		if aiAccMode == "remote" {
+			fmt.Printf("AI伴奏: 模式=remote 远端=%s model=%s（改 aiAccMode=local 可回退本机推理）\n",
+				aiAccRemoteURL, aiAccModel)
+		} else if aiAccToolDir == "" {
+			fmt.Println("AI伴奏: 未配置 aiAccToolDir，按钮不可用（可在 ktv_config.json 指定工具包路径）")
+		} else {
+			fmt.Printf("AI伴奏: model=%s 预缓冲=%ds 工具包=%s\n", aiAccModel, aiAccPrebufferSec, aiAccToolDir)
+		}
+	}
 }
 
 func saveConfig() {
@@ -87,6 +129,13 @@ func saveConfig() {
 		EverythingEnabled:     everythingEnabled,
 		EverythingPath:        everythingPath,
 		EverythingPort:        everythingPort,
+		AIAccToolDir:          aiAccToolDir,
+		AIAccModel:            aiAccModel,
+		AIAccPrebufferSec:     aiAccPrebufferSec,
+		AIAccKeepWav:          aiAccKeepWav,
+		AIAccMode:             aiAccMode,
+		AIAccRemoteURL:        aiAccRemoteURL,
+		AIAccRemoteToken:      aiAccRemoteToken,
 	}
 
 	data, err := json.MarshalIndent(config, "", "  ")
@@ -140,20 +189,25 @@ func startServer() error {
 	}
 
 	if !useCache {
-		// 显示扫描进度
-		fmt.Println("正在扫描曲库...")
-		fmt.Println("  第1步: 统计文件数量...")
-		getMediaListWithProgress(func(current, total int, fileName string) {
-			if current == 1 {
-				fmt.Printf("  第2步: 读取文件信息 (共%d个文件)...\n", total)
+		// 单遍扫描：用上次缓存数量估算分母，不再单独跑一遍统计
+		fmt.Println("正在扫描曲库（单遍遍历）...")
+		estimated := mediaCacheFixedCount()
+		fixedList := getMediaListWithProgress(func(current, total int, fileName string) {
+			if total <= 0 {
+				fmt.Printf("\r  已读取 %d 个文件", current)
+				return
 			}
 			progress := float64(current) / float64(total) * 100
+			if progress > 100 {
+				progress = 100
+			}
 			fmt.Printf("\r  扫描进度: %.1f%% (%d/%d)", progress, current, total)
-		})
+		}, estimated)
 		fmt.Print("\r")
 		fmt.Println("曲库扫描完成！")
 
-		initMediaCache()
+		// 复用刚扫好的结果，避免为建缓存再把曲库完整扫一遍
+		initMediaCacheWithFixedList(fixedList)
 	}
 
 	// 曲库扫描完成后，更新自检报告中的歌曲总数（曲库为空的关键状态）
@@ -162,65 +216,69 @@ func startServer() error {
 	// 初始化QR配置并注册路由
 	initQRConfig()
 	registerQRHandlers()
-	qrSetupMode() // 按模式分发回复并注册内置/外接路由
+	qrSetupMode()      // 按模式分发回复并注册内置/外接路由
 	go startQRClient() // 仅外接模式启动客户端连接
 
 	http.HandleFunc("/", IndexHandler)
-		http.HandleFunc("/favicon.ico", FaviconHandler)
-		http.HandleFunc("/player", PlayerHandler)
-			http.HandleFunc("/track-flag", TrackFlagPageHandler)
-		http.HandleFunc("/audio-player", AudioPlayerHandler)
-		http.HandleFunc("/settings", SettingsHandler)
-		http.HandleFunc("/upload", UploadPageHandler)
-		http.HandleFunc("/api/upload", UploadAPIHandler)
-		http.HandleFunc("/missing", MissingPageHandler)
-		http.HandleFunc("/api/missing/submit", MissingSubmitHandler)
-		http.HandleFunc("/api/missing/list", MissingListHandler)
-		// 内容审核
-		http.HandleFunc("/review", ReviewPageHandler)
-		http.HandleFunc("/api/review/login", ReviewLoginHandler)
-		http.HandleFunc("/api/review/logout", ReviewLogoutHandler)
-		http.HandleFunc("/api/review/status", ReviewStatusHandler)
-		http.HandleFunc("/api/review/files", ReviewFilesHandler)
-		http.HandleFunc("/api/review/approve", ReviewApproveHandler)
-		http.HandleFunc("/api/review/delete", ReviewDeleteHandler)
-		http.HandleFunc("/api/review/password", ReviewPasswordHandler)
-		http.HandleFunc("/api/everything/unlock", EverythingUnlockHandler)
-		http.HandleFunc("/m", MobilePageHandler)
-		http.HandleFunc("/file", FileHandler)
-		http.HandleFunc("/api/songs", SongListHandler)
-		http.HandleFunc("/api/songs/search", SongSearchHandler)
-		http.HandleFunc("/api/config", ConfigHandler)
-		http.HandleFunc("/api/transcode", TranscodeHandler)
-		http.HandleFunc("/api/transcode/progress", TranscodeProgressHandler)
-		http.HandleFunc("/api/transcode/status", TranscodeStatusHandler)
-		http.HandleFunc("/api/transcode/grow", GrowTranscodeHandler)
-		http.HandleFunc("/api/transcode/check-and-add", CheckAndAddTranscodeHandler)
-		http.HandleFunc("/api/disk-status", DiskSleepStatusHandler)
-		http.HandleFunc("/api/track-switch", TrackSwitchHandler)
-		http.HandleFunc("/api/check-transcode", CheckTranscodeHandler)
-		http.HandleFunc("/api/stream", StreamHandler)
-		http.HandleFunc("/api/media-duration", MediaDurationHandler)
-		http.HandleFunc("/api/random-song", RandomSongHandler)
-		http.HandleFunc("/api/lyrics", LyricsHandler)
-		http.HandleFunc("/api/lyrics/candidates", LyricCandidatesHandler)
-		http.HandleFunc("/api/lyrics/meta", LyricMetaHandler)
-		http.HandleFunc("/api/lyrics/save", LyricSaveHandler)
-		http.HandleFunc("/api/singers", SingerIndexHandler)
-		http.HandleFunc("/api/songs-by-singer", SongsBySingerHandler)
-		http.HandleFunc("/api/languages", LanguageIndexHandler)
-		http.HandleFunc("/api/categories", CategoryIndexHandler)
-		http.HandleFunc("/api/songs-by-language", SongsByLanguageHandler)
-		http.HandleFunc("/api/songs-by-category", SongsByCategoryHandler)
-		http.HandleFunc("/api/selfcheck", SelfCheckHandler)
-		http.HandleFunc("/api/check-tracks", CheckTracksHandler)
-		http.HandleFunc("/api/download/tracks", DownloadTracksHandler)
-		http.HandleFunc("/api/download", DownloadHandler)
-		http.HandleFunc("/api/hot-songs", HotSongsHandler)
-		http.HandleFunc("/api/play-count", PlayCountHandler)
-		http.HandleFunc("/api/increment-play", IncrementPlayHandler)
+	http.HandleFunc("/favicon.ico", FaviconHandler)
+	http.HandleFunc("/player", PlayerHandler)
+	http.HandleFunc("/track-flag", TrackFlagPageHandler)
+	http.HandleFunc("/audio-player", AudioPlayerHandler)
+	http.HandleFunc("/settings", SettingsHandler)
+	http.HandleFunc("/upload", UploadPageHandler)
+	http.HandleFunc("/api/upload", UploadAPIHandler)
+	http.HandleFunc("/missing", MissingPageHandler)
+	http.HandleFunc("/api/missing/submit", MissingSubmitHandler)
+	http.HandleFunc("/api/missing/list", MissingListHandler)
+	// 内容审核
+	http.HandleFunc("/review", ReviewPageHandler)
+	http.HandleFunc("/api/review/login", ReviewLoginHandler)
+	http.HandleFunc("/api/review/logout", ReviewLogoutHandler)
+	http.HandleFunc("/api/review/status", ReviewStatusHandler)
+	http.HandleFunc("/api/review/files", ReviewFilesHandler)
+	http.HandleFunc("/api/review/approve", ReviewApproveHandler)
+	http.HandleFunc("/api/review/delete", ReviewDeleteHandler)
+	http.HandleFunc("/api/review/password", ReviewPasswordHandler)
+	http.HandleFunc("/api/everything/unlock", EverythingUnlockHandler)
+	http.HandleFunc("/m", MobilePageHandler)
+	http.HandleFunc("/file", FileHandler)
+	http.HandleFunc("/api/songs", SongListHandler)
+	http.HandleFunc("/api/songs/search", SongSearchHandler)
+	http.HandleFunc("/api/config", ConfigHandler)
+	http.HandleFunc("/api/transcode", TranscodeHandler)
+	http.HandleFunc("/api/transcode/progress", TranscodeProgressHandler)
+	http.HandleFunc("/api/transcode/status", TranscodeStatusHandler)
+	http.HandleFunc("/api/transcode/grow", GrowTranscodeHandler)
+	http.HandleFunc("/api/transcode/check-and-add", CheckAndAddTranscodeHandler)
+	http.HandleFunc("/api/disk-status", DiskSleepStatusHandler)
+	http.HandleFunc("/api/track-switch", TrackSwitchHandler)
+	http.HandleFunc("/api/check-transcode", CheckTranscodeHandler)
+	http.HandleFunc("/api/stream", StreamHandler)
+	http.HandleFunc("/api/media-duration", MediaDurationHandler)
+	http.HandleFunc("/api/random-song", RandomSongHandler)
+	http.HandleFunc("/api/lyrics", LyricsHandler)
+	http.HandleFunc("/api/lyrics/refresh", LyricRefreshHandler)
+	http.HandleFunc("/api/lyrics/candidates", LyricCandidatesHandler)
+	http.HandleFunc("/api/lyrics/candidates/refresh", LyricCandidatesRefreshHandler)
+	http.HandleFunc("/api/lyrics/meta", LyricMetaHandler)
+	http.HandleFunc("/api/lyrics/save", LyricSaveHandler)
+	http.HandleFunc("/api/singers", SingerIndexHandler)
+	http.HandleFunc("/api/songs-by-singer", SongsBySingerHandler)
+	http.HandleFunc("/api/languages", LanguageIndexHandler)
+	http.HandleFunc("/api/categories", CategoryIndexHandler)
+	http.HandleFunc("/api/songs-by-language", SongsByLanguageHandler)
+	http.HandleFunc("/api/songs-by-category", SongsByCategoryHandler)
+	http.HandleFunc("/api/selfcheck", SelfCheckHandler)
+	http.HandleFunc("/api/check-tracks", CheckTracksHandler)
+	http.HandleFunc("/api/download/tracks", DownloadTracksHandler)
+	http.HandleFunc("/api/download", DownloadHandler)
+	http.HandleFunc("/api/ai-accompaniment", AIAccompanimentHandler)
+	http.HandleFunc("/api/ai-accompaniment/status", AIAccompanimentStatusHandler)
+	http.HandleFunc("/api/hot-songs", HotSongsHandler)
+	http.HandleFunc("/api/play-count", PlayCountHandler)
+	http.HandleFunc("/api/increment-play", IncrementPlayHandler)
 	http.HandleFunc("/api/music-mode-stream", MusicModeStreamHandler)
-		http.HandleFunc("/api/everything", EverythingSearchHandler)
+	http.HandleFunc("/api/everything", EverythingSearchHandler)
 
 	server = &http.Server{
 		Addr: ":" + port,
@@ -229,7 +287,7 @@ func startServer() error {
 	go func() {
 		log.Printf("🎤 KTV双屏点歌机启动成功！")
 		log.Printf("📂 媒体目录：%v", mediaDirs)
-		
+
 		// 获取所有网络适配器的IP地址
 		ips := getLocalIPs()
 		log.Println("🌐 访问地址：")
@@ -260,6 +318,13 @@ func stopServer() error {
 }
 
 func main() {
+	// 必须在任何日志输出之前：避免误点控制台触发「快速编辑」选择模式后
+	// 写日志阻塞，连带把所有 HTTP handler 卡死（前端点歌点不动）。
+	if installConsoleGuard() {
+		fmt.Println("[控制台] 防冻结保护已启用：快速编辑模式已关闭，误点窗口不会卡住服务")
+	} else {
+		fmt.Println("[控制台] 防冻结保护已启用：日志异步输出（KTV_KEEP_QUICKEDIT=1 可恢复鼠标框选日志）")
+	}
 	loadConfig()
 	LoadHotPlayData()
 

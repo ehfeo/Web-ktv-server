@@ -1015,6 +1015,7 @@ function switchTrack(trackIndex) {
 // 歌词手动选择（接口同桌面端：/api/lyrics/meta|candidates|save）
 var mobileLyricPickBase = '';
 function openMobileLyricPicker() {
+    stopLyricPickPoll();
     // 用原始完整文件名作为歌词查询基准
     mobileLyricPickBase = currentNameForLyrics || '';
     document.getElementById('lcModal').style.display = 'flex';
@@ -1035,24 +1036,66 @@ function openMobileLyricPicker() {
         });
 }
 function closeMobileLyricPicker() {
+    stopLyricPickPoll();
     document.getElementById('lcModal').style.display = 'none';
 }
+var lyricPickGen = 0;
+var lyricPickTimer = null;
+function stopLyricPickPoll() {
+    lyricPickGen++;
+    if (lyricPickTimer) { clearTimeout(lyricPickTimer); lyricPickTimer = null; }
+}
+// 后台陆续返回的更匹配候选：按递增间隔轮询快照，pending=0 或用户切走即停止
+function scheduleLyricPickPoll(gen, key, rev, step) {
+    var delays = [500, 900, 1500, 2500, 3500, 4500, 4500, 4500, 4500];
+    if (gen !== lyricPickGen || step >= delays.length) return;
+    lyricPickTimer = setTimeout(function() {
+        if (gen !== lyricPickGen) return;
+        fetch('/api/lyrics/candidates/refresh?key=' + encodeURIComponent(key) + '&rev=' + rev)
+            .then(function(res) {
+                var nrev = parseInt(res.headers.get('X-Lyric-Candidates-Revision') || '0', 10);
+                var pending = res.headers.get('X-Lyric-Candidates-Pending') !== '0';
+                if (gen !== lyricPickGen) return null;
+                var nextRev = nrev > rev ? nrev : rev;
+                if (res.status !== 200) return {arr: null, rev: nextRev, pending: pending};
+                return res.json().then(function(arr) { return {arr: arr, rev: nextRev, pending: pending}; });
+            })
+            .then(function(d) {
+                if (!d || gen !== lyricPickGen) return;
+                if (d.arr) renderMobileLyricPicker(d.arr, d.pending);
+                if (d.pending) scheduleLyricPickPoll(gen, key, d.rev, step + 1);
+            })
+            .catch(function() {});
+    }, delays[step]);
+}
 function mobileLyricSearch() {
+    var gen = ++lyricPickGen;
+    if (lyricPickTimer) { clearTimeout(lyricPickTimer); lyricPickTimer = null; }
     var fileName = mobileLyricPickBase;
     var t = encodeURIComponent(document.getElementById('lcTitle').value.trim());
     var a = encodeURIComponent(document.getElementById('lcArtist').value.trim());
     var list = document.getElementById('lcList');
     list.innerHTML = '<div class="empty-hint" style="padding:30px">正在搜索各接口歌词候选…</div>';
     fetch('/api/lyrics/candidates?fileName=' + encodeURIComponent(fileName) + '&title=' + t + '&artist=' + a)
-        .then(function(res) { return res.json(); })
-        .then(function(arr) { renderMobileLyricPicker(arr); })
-        .catch(function() { list.innerHTML = '<div class="empty-hint" style="padding:30px">搜索失败，请重试</div>'; });
+        .then(function(res) {
+            var key = res.headers.get('X-Lyric-Candidates-Key') || '';
+            var rev = parseInt(res.headers.get('X-Lyric-Candidates-Revision') || '0', 10);
+            var pending = res.headers.get('X-Lyric-Candidates-Pending') !== '0';
+            return res.json().then(function(arr) { return {arr: arr, key: key, rev: rev, pending: pending}; });
+        })
+        .then(function(d) {
+            if (gen !== lyricPickGen) return;
+            renderMobileLyricPicker(d.arr, d.pending);
+            if (d.pending && d.key) scheduleLyricPickPoll(gen, d.key, d.rev, 0);
+        })
+        .catch(function() { if (gen === lyricPickGen) list.innerHTML = '<div class="empty-hint" style="padding:30px">搜索失败，请重试</div>'; });
 }
-function renderMobileLyricPicker(arr) {
+function renderMobileLyricPicker(arr, pending) {
     var list = document.getElementById('lcList');
+    var scroll = list.scrollTop;
     list.innerHTML = '';
     if (!arr || !arr.length) {
-        list.innerHTML = '<div class="empty-hint" style="padding:30px">没有可用的歌词候选</div>';
+        list.innerHTML = '<div class="empty-hint" style="padding:30px">' + (pending ? '正在搜索各接口歌词候选…' : '没有可用的歌词候选') + '</div>';
         return;
     }
     arr.forEach(function(c) {
@@ -1060,7 +1103,8 @@ function renderMobileLyricPicker(arr) {
         item.className = 'lc-item';
         var badge = document.createElement('span');
         badge.className = 'badge';
-        badge.textContent = c.source;
+        if (c.best) { badge.style.background = '#5cb85c'; }
+        badge.textContent = c.source + (c.best ? ' · 最匹配' : '');
         var info = document.createElement('span');
         info.className = 'info';
         var dur = '';
@@ -1071,8 +1115,17 @@ function renderMobileLyricPicker(arr) {
         item.onclick = function() { mobileApplyLyricPicker(c.lyrics, c.source); };
         list.appendChild(item);
     });
+    if (pending) {
+        var more = document.createElement('div');
+        more.className = 'empty-hint';
+        more.style.padding = '10px';
+        more.textContent = '还在搜索其它接口，结果会自动更新…';
+        list.appendChild(more);
+    }
+    list.scrollTop = scroll;
 }
 function mobileApplyLyricPicker(lrcText, source) {
+    stopLyricPickPoll();
     mobileLyrics = parseLRC(lrcText);
     if (!mobileLyrics.length) { showToast('该候选没有时间轴歌词', 'error'); return; }
     currentLyricIndex = 0;
@@ -1577,13 +1630,47 @@ function loadEmbeddedMobileLyrics(songName) {
   xhr.responseType = 'arraybuffer';
   xhr.onload = function() {
     if (xhr.status === 200) {
-      mobileLyrics = parseLRC(decodeBuffer(new Uint8Array(xhr.response)));
-      if (mobileLyrics.length > 0) { renderMobileLyrics(); return; }
+      var text = decodeBuffer(new Uint8Array(xhr.response));
+      mobileLyrics = parseLRC(text);
+      if (mobileLyrics.length > 0) {
+        renderMobileLyrics();
+        // 首个接口的结果已上屏；后台若陆续返回匹配度更高的歌词，再轮询刷新
+        if (xhr.getResponseHeader('X-Lyrics-Pending') === '1') {
+          pollMobileLyricsUpgrade(songName, xhr.getResponseHeader('X-Lyrics-Revision'), text);
+        }
+        return;
+      }
     }
     setNoLyrics('暂无歌词');
   };
   xhr.onerror = function() { setNoLyrics('暂无歌词'); };
   xhr.send();
+}
+
+// 渐进式歌词搜索：只在后台仍在进行时做有限次轮询，拿到更高 revision 即刷新显示。
+function pollMobileLyricsUpgrade(songName, initialRev, initialText) {
+  var rev = parseInt(initialRev || '0', 10) || 0;
+  var lastText = initialText || '';
+  [1500, 4000, 8000].forEach(function(delay) {
+    setTimeout(function() {
+      if (currentNameForLyrics && currentNameForLyrics !== songName) return; // 已切歌
+      var req = new XMLHttpRequest();
+      req.open('GET', '/api/lyrics/refresh?fileName=' + encodeURIComponent(songName) + '&rev=' + rev + '&_t=' + Date.now(), true);
+      req.onload = function() {
+        var newRev = parseInt(req.getResponseHeader('X-Lyrics-Revision') || '0', 10) || 0;
+        if (newRev > rev) rev = newRev;
+        if (req.status !== 200) return;
+        var txt = req.responseText;
+        if (!txt || txt === lastText) return;
+        var parsed = parseLRC(txt);
+        if (!parsed || parsed.length === 0) return;
+        lastText = txt;
+        mobileLyrics = parsed;
+        renderMobileLyrics();
+      };
+      req.send();
+    }, delay);
+  });
 }
 
 function renderMobileLyrics() {

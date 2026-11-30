@@ -279,6 +279,7 @@ func IndexHandler(w http.ResponseWriter, r *http.Request) {
             <button id="btnOrigin" class="control-btn active" onclick="switchTrack(0)">原唱</button>
             <button id="btnAcc" class="control-btn" onclick="switchTrack(1)">伴奏</button>
             <button id="btnVB" class="control-btn" onclick="switchVB()">音量提升</button>
+            <button id="btnAIAcc" class="control-btn" onclick="toggleAIAcc()" title="AI 实时分离人声，只留伴奏（保留背景和声）；首次需加载模型约 5~10 秒">AI伴奏提取</button>
             <button class="control-btn" onclick="openSettings()">设置</button>
         </div>
         <div class="queue-area">
@@ -657,6 +658,21 @@ func IndexHandler(w http.ResponseWriter, r *http.Request) {
         if(playerWin && !playerWin.closed){
             playerWin.postMessage({action:"volumeBoost",enabled:vbEnabled},'*');
         }
+    }
+
+    // AI 伴奏提取：状态由播放页回报，主控只发切换指令并同步按钮
+    var aiAccOn = false;
+    function toggleAIAcc(){
+        if(!playerWin || playerWin.closed){
+            alert('请先播放一首歌曲，再使用 AI 伴奏提取');
+            return;
+        }
+        playerWin.postMessage({action:'aiAccToggle'},'*');
+    }
+    function setAIAccState(on){
+        aiAccOn = !!on;
+        var b = document.getElementById('btnAIAcc');
+        if(b) b.classList.toggle('active', aiAccOn);
     }
 
     function playNow(path,name,type){
@@ -1536,6 +1552,9 @@ func IndexHandler(w http.ResponseWriter, r *http.Request) {
             vbEnabled = !!e.data.enabled;
             var vb = document.getElementById("btnVB");
             if(vb) vb.classList.toggle("active", vbEnabled);
+        } else if(e.data.action==="aiAccState"){
+            // 播放屏上报 AI 伴奏状态（模式保持：只有手动关闭才复位）
+            setAIAccState(e.data.enabled);
         }
     });
 
